@@ -21,6 +21,7 @@ OpenPose supports CPU-only and GPU-backed build configurations, but a successful
 All timestamps are seconds from the media start. Each tool has `provider`, `status`, and `duration_seconds`; tool errors are isolated so another tool can still return results.
 
 - `pose`: `coordinate_space: normalized_image`; `frames` contain `timestamp_seconds` and `landmarks`. Each landmark has its model index and normalized `x`, `y`, `z`, and `visibility` values. Frames are sampled at up to 2 Hz.
+- `facial_expressions`: MediaPipe Face Landmarker emits timestamped blendshape category and score values at up to 2 Hz when `models/face_landmarker.task` or `MEDIAPIPE_FACE_MODEL` is available.
 - `audio_features`: `feature_set: eGeMAPSv02`, `feature_level: functionals`, `sample_rate_hz`, and `windows`; each window has start/end seconds and a feature-name-to-number `values` object. The current functionals level yields one full-clip window (88 values for the selected configuration).
 - `transcripts`: model, language, language probability, and `segments`; each segment has `start_seconds`, `end_seconds`, and `text`.
 - `source_metadata`: filename, duration, dimensions, frame rate, video codec, and optional audio codec/sample rate.
@@ -39,6 +40,12 @@ Measured in a single run with a 10-second, 640 x 426, 10-fps H.264/AAC fixture (
 | Full pipeline | all three stages plus audio extraction | 3.84 s |
 
 Observed process peak RSS was about 650 MiB in this run. Treat this as a rough reference, not a minimum resource requirement; allow additional memory for model cache and input storage. Larger Whisper models, higher pose sampling rates, and concurrent workers increase resource use. This is a single synthetic 10-second sample, not a throughput guarantee. The speech was recognized as “And so my fellow Americans ask not what your country can do for you / ask what you can do for your”.
+
+## Cross-modality timeline validation
+
+All modality timestamps and intervals use seconds from media start. Processing metadata rejects pose or face frame timestamps, transcript/audio intervals, gesture events, and waveform intervals that fall outside the video duration or have reversed/non-positive ranges. Tool-specific precision remains limited by frame sampling, codec playback behavior, and reported media timestamps.
+
+For reproducibility, record the operating system, CPU/GPU model, Python package versions, FFmpeg version, MediaPipe task model, Whisper model, openSMILE feature set, pose/face sampling interval, and total processing duration alongside each benchmark run. The existing sample measurement is illustrative rather than a throughput guarantee.
 
 ## Reproduction fixture
 

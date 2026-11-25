@@ -1,0 +1,116 @@
+{
+  "failed": 1,
+  "fixture_count": 5,
+  "results": [
+    {
+      "duration_seconds": 2.07,
+      "errors": [],
+      "fixture": "cfr.mp4",
+      "peak_rss_mb": 338.4,
+      "platform": "Linux-7.2.15-76070215-generic-x86_64-with-glibc2.42",
+      "python": "3.13.15",
+      "status": "Completed",
+      "tool_durations": {
+        "mediapipe_face": 0.0,
+        "mediapipe_pose": 0.0,
+        "opensmile": 1.059,
+        "pose_gestures": 0.0,
+        "waveform": 0.024,
+        "whisper": 0.892
+      },
+      "wall_seconds": 2.106,
+      "warnings": [
+        "MediaPipe Pose Landmarker: Pose model not found at /home/miklu/Documents/software_project/multimodal_video_annotation_platform/models/pose_landmarker_lite.task; set MEDIAPIPE_POSE_MODEL.",
+        "pose gesture rules: Pose landmarks are unavailable",
+        "MediaPipe Face Landmarker: Face model not found at /home/miklu/Documents/software_project/multimodal_video_annotation_platform/models/face_landmarker.task; set MEDIAPIPE_FACE_MODEL."
+      ]
+    },
+    {
+      "duration_seconds": null,
+      "errors": [
+        "CalledProcessError: Command '['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', 'processing/tests/fixtures/benchmark/corrupt.mp4']' returned non-zero exit status 1."
+      ],
+      "fixture": "corrupt.mp4",
+      "peak_rss_mb": 338.4,
+      "platform": "Linux-7.2.15-76070215-generic-x86_64-with-glibc2.42",
+      "python": "3.13.15",
+      "status": "Failed",
+      "tool_durations": {},
+      "wall_seconds": 0.036,
+      "warnings": []
+    },
+    {
+      "duration_seconds": 0.824,
+      "errors": [],
+      "fixture": "mov.mov",
+      "peak_rss_mb": 376.6,
+      "platform": "Linux-7.2.15-76070215-generic-x86_64-with-glibc2.42",
+      "python": "3.13.15",
+      "status": "Completed",
+      "tool_durations": {
+        "mediapipe_face": 0.0,
+        "mediapipe_pose": 0.0,
+        "opensmile": 0.189,
+        "pose_gestures": 0.0,
+        "waveform": 0.026,
+        "whisper": 0.514
+      },
+      "wall_seconds": 0.878,
+      "warnings": [
+        "MediaPipe Pose Landmarker: Pose model not found at /home/miklu/Documents/software_project/multimodal_video_annotation_platform/models/pose_landmarker_lite.task; set MEDIAPIPE_POSE_MODEL.",
+        "pose gesture rules: Pose landmarks are unavailable",
+        "MediaPipe Face Landmarker: Face model not found at /home/miklu/Documents/software_project/multimodal_video_annotation_platform/models/face_landmarker.task; set MEDIAPIPE_FACE_MODEL."
+      ]
+    },
+    {
+      "duration_seconds": 0.038,
+      "errors": [],
+      "fixture": "silent.mp4",
+      "peak_rss_mb": 376.6,
+      "platform": "Linux-7.2.15-76070215-generic-x86_64-with-glibc2.42",
+      "python": "3.13.15",
+      "status": "Completed",
+      "tool_durations": {
+        "mediapipe_face": 0.0,
+        "mediapipe_pose": 0.0,
+        "opensmile": 0.0,
+        "pose_gestures": 0.0,
+        "waveform": 0.0,
+        "whisper": 0.0
+      },
+      "wall_seconds": 0.085,
+      "warnings": [
+        "FFmpeg waveform: No audio stream",
+        "MediaPipe Pose Landmarker: Pose model not found at /home/miklu/Documents/software_project/multimodal_video_annotation_platform/models/pose_landmarker_lite.task; set MEDIAPIPE_POSE_MODEL.",
+        "pose gesture rules: Pose landmarks are unavailable",
+        "MediaPipe Face Landmarker: Face model not found at /home/miklu/Documents/software_project/multimodal_video_annotation_platform/models/face_landmarker.task; set MEDIAPIPE_FACE_MODEL.",
+        "openSMILE: No audio stream",
+        "faster-whisper: No audio stream"
+      ]
+    },
+    {
+      "duration_seconds": 0.776,
+      "errors": [],
+      "fixture": "vfr.mp4",
+      "peak_rss_mb": 381.3,
+      "platform": "Linux-7.2.15-76070215-generic-x86_64-with-glibc2.42",
+      "python": "3.13.15",
+      "status": "Completed",
+      "tool_durations": {
+        "mediapipe_face": 0.0,
+        "mediapipe_pose": 0.0,
+        "opensmile": 0.178,
+        "pose_gestures": 0.0,
+        "waveform": 0.028,
+        "whisper": 0.477
+      },
+      "wall_seconds": 0.81,
+      "warnings": [
+        "MediaPipe Pose Landmarker: Pose model not found at /home/miklu/Documents/software_project/multimodal_video_annotation_platform/models/pose_landmarker_lite.task; set MEDIAPIPE_POSE_MODEL.",
+        "pose gesture rules: Pose landmarks are unavailable",
+        "MediaPipe Face Landmarker: Face model not found at /home/miklu/Documents/software_project/multimodal_video_annotation_platform/models/face_landmarker.task; set MEDIAPIPE_FACE_MODEL."
+      ]
+    }
+  ],
+  "successful": 4
+}
