@@ -123,6 +123,18 @@ class MultimodalProcessingPipeline:
                 },
                 'errors': failures,
                 'warnings': warnings,
+                'partial': bool(failures or warnings),
+                'stage_summary': {
+                    output_name: output.get('status', 'unknown')
+                    for output_name, output in {
+                        'waveform': waveform,
+                        'pose': pose,
+                        'gestures': gestures,
+                        'facial_expressions': facial_expressions,
+                        'audio_features': audio_features,
+                        'transcripts': transcripts,
+                    }.items()
+                },
                 'process_peak_rss_mb': self._peak_rss_mb(),
                 'environment': {
                     'platform': os.environ.get('PYTHON_PLATFORM') or __import__('platform').platform(),
@@ -214,6 +226,7 @@ class MultimodalProcessingPipeline:
             capture_output=True,
             text=True,
             check=True,
+            timeout=float(os.getenv('FFMPEG_AUDIO_TIMEOUT_SECONDS', '120')),
         )
 
     @staticmethod

@@ -45,6 +45,9 @@ def test_pipeline_persists_waveform_and_processing_metadata(tmp_path, monkeypatc
     assert waveform_artifact == result['waveform']
     assert processing_artifact == result
     assert result['processing']['status'] == 'Completed'
+    assert result['processing']['partial'] is True
+    assert result['processing']['stage_summary']['pose'] == 'completed'
+    assert result['processing']['stage_summary']['facial_expressions'] == 'skipped'
     assert pipeline.status.status == 'Completed'
 
 

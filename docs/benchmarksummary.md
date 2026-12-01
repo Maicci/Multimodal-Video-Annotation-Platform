@@ -1,7 +1,7 @@
 # Member 4 Processing Benchmark Summary
 
-**Date:** 2026-11-25
-**Status:** Executed local benchmark; model-weight prerequisites are incomplete.
+**Date:** 2026-12-01
+**Status:** Executed local benchmark with MediaPipe pose and face task models installed.
 
 ## Environment
 
@@ -16,8 +16,8 @@
 - NumPy: 2.5.4
 - PyAV: 18.1.0
 - Whisper model: `tiny.en`, CPU, int8
-- Pose model: not installed
-- Face Landmarker model: not installed
+- Pose model: `pose_landmarker_lite.task` (SHA-256 `59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a`)
+- Face Landmarker model: `face_landmarker.task` (SHA-256 `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff`)
 
 ## Dataset
 
@@ -33,11 +33,11 @@ A local 8-second synthetic dataset was generated under `processing/tests/fixture
 
 | Fixture | Pipeline | Wall time | Peak RSS | openSMILE | Whisper | Pose | Face |
 |---|---:|---:|---:|---|---|---|---|
-| cfr.mp4 | Completed | 2.106 s | 338.4 MB | 1.059 s | 0.892 s | unavailable | unavailable |
-| vfr.mp4 | Completed | 0.810 s | 381.3 MB | 0.178 s | 0.477 s | unavailable | unavailable |
-| silent.mp4 | Completed | 0.085 s | 376.6 MB | skipped | skipped | unavailable | unavailable |
-| mov.mov | Completed | 0.878 s | 376.6 MB | 0.189 s | 0.514 s | unavailable | unavailable |
-| corrupt.mp4 | Failed | 0.036 s | 338.4 MB | not reached | not reached | not reached | not reached |
+| cfr.mp4 | Completed | 5.259 s | 512.6 MB | 1.416 s | 1.716 s | 1.739 s | 0.214 s |
+| vfr.mp4 | Completed | 1.700 s | 692.0 MB | 0.199 s | 0.514 s | 0.647 s | 0.178 s |
+| silent.mp4 | Completed | 0.913 s | 626.6 MB | skipped | skipped | 0.633 s | 0.198 s |
+| mov.mov | Completed | 1.733 s | 626.6 MB | 0.218 s | 0.505 s | 0.648 s | 0.195 s |
+| corrupt.mp4 | Failed | 0.037 s | 512.6 MB | not reached | not reached | not reached | not reached |
 
 The benchmark measured 5 fixtures:
 
@@ -47,15 +47,13 @@ The benchmark measured 5 fixtures:
 - Audio-stage success: 3/3 audio-bearing valid fixtures
 - Silent/no-audio handling: detected correctly
 - Corrupt-media rejection: detected correctly
-- Pose success: 0/4 valid fixtures because the documented task model was absent
-- Face success: 0/4 valid fixtures because the face task model was absent
+- Pose success: 4/4 valid fixtures
+- Face success: 4/4 valid fixtures
 
 A 50 ms end-timestamp tolerance is now used to accommodate codec/container duration rounding. This prevented the earlier false audio-window-alignment failures.
 
 ## Stage limitations
 
-- Pose extraction is unavailable until `models/pose_landmarker_lite.task` is downloaded or `MEDIAPIPE_POSE_MODEL` is configured.
-- Facial blendshape extraction is unavailable until a MediaPipe face task model is downloaded or `MEDIAPIPE_FACE_MODEL` is configured.
 - openSMILE used a whole-clip functional window and is not a time-resolved feature stream.
 - faster-whisper ran on CPU and returned no speech-required content for the synthetic tone fixtures.
 - Synthetic sine/test-pattern content is not representative of speech, face visibility, gestures, or natural motion.
@@ -70,6 +68,18 @@ A 50 ms end-timestamp tolerance is now used to accommodate codec/container durat
 - Gesture events are rule-based vertical movement signals and can produce false positives.
 - Whisper transcript quality depends on language, noise, accent, reverberation, model size, and audio duration.
 - openSMILE functionals summarize the full audio window and should not be interpreted as instant acoustic values.
+
+## Human-content quality check
+
+A public MediaPipe pose sample image was converted to an 8-second, 25 fps CFR fixture with audio. The fixture is static and therefore does not test motion or gesture quality.
+
+- Human fixture: `processing/tests/fixtures/benchmark/human.mp4`
+- Pipeline status: Completed
+- Wall time: 3.747 s
+- Peak RSS: 525.4 MB
+- Pose frames: 16/16 sampled frames contained landmarks
+- Face frames: 16/16 frames were sampled, but 0/16 produced blendshape categories
+- Interpretation: pose coverage worked; face detection did not produce usable blendshapes for this static sample, so further face testing needs a clearer frontal or profile face video
 
 ## Reproduction
 
