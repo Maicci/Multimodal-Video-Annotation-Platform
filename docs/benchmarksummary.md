@@ -50,6 +50,8 @@ The benchmark measured 5 fixtures:
 - Pose success: 4/4 valid fixtures
 - Face success: 4/4 valid fixtures
 
+Two consecutive benchmark repetitions were executed. Valid fixtures completed 10/10 repetitions; the corrupt control failed both repetitions. CFR average wall time was 2.934 s (1.760–4.108 s), human 1.749 s (1.720–1.778 s), MOV 1.736 s (1.725–1.746 s), VFR 1.665 s (1.648–1.682 s), and silent 1.055 s (0.919–1.192 s).
+
 A 50 ms end-timestamp tolerance is now used to accommodate codec/container duration rounding. This prevented the earlier false audio-window-alignment failures.
 
 ## Stage limitations
@@ -80,6 +82,10 @@ A public MediaPipe pose sample image was converted to an 8-second, 25 fps CFR fi
 - Pose frames: 16/16 sampled frames contained landmarks
 - Face frames: 16/16 frames were sampled, but 0/16 produced blendshape categories
 - Interpretation: pose coverage worked; face detection did not produce usable blendshapes for this static sample, so further face testing needs a clearer frontal or profile face video
+
+## Real-world media status
+
+A 16.898-second local WhatsApp recording was identified as a suitable real-human candidate, but this session did not execute it through the pipeline. Therefore, real pose/face/gesture accuracy, transcription quality, and resource measurements remain pending. The synthetic and public-sample benchmarks are verified, but they are not substitutes for user-selected real-world dataset testing.
 
 ## Reproduction
 

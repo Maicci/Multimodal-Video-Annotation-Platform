@@ -107,3 +107,35 @@ def test_modality_timeline_rejects_out_of_range_interval():
 
     assert any('pose timestamp' in error for error in errors)
     assert any('transcripts interval' in error for error in errors)
+
+
+def test_partial_failure_is_reported_without_discarding_other_outputs(tmp_path, monkeypatch):
+    source_path = tmp_path / 'partial.mp4'
+    source_path.write_bytes(b'video')
+    pipeline = MultimodalProcessingPipeline('partial-test', source_path)
+    monkeypatch.setattr(pipeline, '_probe_media', lambda: {
+        'filename': source_path.name,
+        'duration_seconds': 1.0,
+        'audio': {'codec': 'pcm_s16le', 'sample_rate_hz': 16000},
+    })
+
+    def write_audio(destination):
+        with wave.open(str(destination), 'wb') as audio:
+            audio.setnchannels(1)
+            audio.setsampwidth(2)
+            audio.setframerate(16000)
+            audio.writeframes(struct.pack('<hhhh', 0, 0, 0, 0))
+
+    monkeypatch.setattr(pipeline, '_extract_audio', write_audio)
+    monkeypatch.setattr(pipeline, '_run_pose', lambda _: {'status': 'failed', 'provider': 'MediaPipe Pose', 'error': 'model runtime failed', 'frames': []})
+    monkeypatch.setattr(pipeline, '_run_facial_expressions', lambda _: {'status': 'completed', 'provider': 'MediaPipe Face', 'frames': []})
+    monkeypatch.setattr(pipeline, '_run_opensmile', lambda _: {'status': 'completed', 'provider': 'openSMILE', 'windows': []})
+    monkeypatch.setattr(pipeline, '_run_whisper', lambda _: {'status': 'completed', 'provider': 'Whisper', 'segments': []})
+
+    result = pipeline.run()
+
+    assert result['processing']['status'] == 'Failed'
+    assert result['processing']['partial'] is True
+    assert result['processing']['stage_summary']['pose'] == 'failed'
+    assert result['processing']['stage_summary']['facial_expressions'] == 'completed'
+    assert result['processing']['errors']

@@ -49,11 +49,23 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument('fixture_directory', type=Path)
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--repeats', type=int, default=1)
     args = parser.parse_args()
 
     fixtures = sorted(path for path in args.fixture_directory.iterdir()
                       if path.is_file() and path.suffix.lower() in {'.mp4', '.mov', '.mkv', '.webm'})
-    records = [benchmark_fixture(fixture) for fixture in fixtures]
+    records = []
+    for fixture in fixtures:
+        repetitions = [benchmark_fixture(fixture) for _ in range(max(1, args.repeats))]
+        successful = [record for record in repetitions if record['status'] == 'Completed']
+        wall_times = [record['wall_seconds'] for record in successful]
+        record = dict(repetitions[-1])
+        record['repetitions'] = len(repetitions)
+        record['successful_repetitions'] = len(successful)
+        record['wall_seconds_average'] = round(sum(wall_times) / len(wall_times), 3) if wall_times else None
+        record['wall_seconds_min'] = min(wall_times) if wall_times else None
+        record['wall_seconds_max'] = max(wall_times) if wall_times else None
+        records.append(record)
     report = {
         'fixture_count': len(records),
         'successful': sum(record['status'] == 'Completed' for record in records),
