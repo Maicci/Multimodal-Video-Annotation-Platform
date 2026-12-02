@@ -1,4 +1,4 @@
-# Member 4 Processing Benchmark Summary
+# Processing Benchmark Summary
 
 **Date:** 2026-12-01
 **Status:** Executed local benchmark with MediaPipe pose and face task models installed.
@@ -83,9 +83,22 @@ A public MediaPipe pose sample image was converted to an 8-second, 25 fps CFR fi
 - Face frames: 16/16 frames were sampled, but 0/16 produced blendshape categories
 - Interpretation: pose coverage worked; face detection did not produce usable blendshapes for this static sample, so further face testing needs a clearer frontal or profile face video
 
-## Real-world media status
+## Real-world media benchmark
 
-A 16.898-second local WhatsApp recording was identified as a suitable real-human candidate, but this session did not execute it through the pipeline. Therefore, real pose/face/gesture accuracy, transcription quality, and resource measurements remain pending. The synthetic and public-sample benchmarks are verified, but they are not substitutes for user-selected real-world dataset testing.
+A 30-second segment from the 4KTUBE 1080p, 23.976-fps MKV was benchmarked as `4ktube-human.mp4`.
+
+- Pipeline status: Completed
+- Wall time: 11.340 s (repeat: 10.708 s)
+- Peak RSS: 573.0 MB (repeat: 574.8 MB)
+- Pose: 3/60 sampled frames contained landmarks
+- Face: 60 sampled frames; 0 frames produced blendshape categories
+- Gesture rules: 9 events
+- Whisper: 0 transcript segments
+- openSMILE: completed in 1.623 s
+- Pose stage: 5.124 s
+- Face stage: 3.035 s
+
+This result suggests low pose/face coverage for the sampled film segment, likely affected by distance, motion, shot composition, occlusion, and/or non-frontal faces. A 30-second run with no speech did not provide a reliable Whisper accuracy result. The synthetic and public-sample benchmarks remain separate controls and should not be interpreted as representative of this production-style video.
 
 ## Reproduction
 
