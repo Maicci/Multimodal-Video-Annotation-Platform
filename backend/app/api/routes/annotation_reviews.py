@@ -162,6 +162,7 @@ def export_json(
             a.video_id,
             a.user_id,
             a.status,
+            v.title AS video_name,
             v.original_filename AS filename,
             u.full_name AS author_name,
             u.email AS author_email
@@ -198,6 +199,7 @@ def export_json(
         "assignment_id": assignment["id"],
         "video": {
             "id": assignment["video_id"],
+            "title": assignment["video_name"],
             "filename": assignment["filename"],
         },
         "annotator": {
@@ -235,6 +237,7 @@ def export_csv(
             a.video_id,
             a.user_id,
             a.status,
+            v.title AS video_title,
             v.original_filename AS filename,
             u.full_name AS author_name,
             u.email AS author_email
@@ -276,6 +279,7 @@ def export_csv(
 
     writer.writerow([
         "video_id",
+        "video_title",
         "filename",
         "annotator_name",
         "annotator_email",
@@ -291,6 +295,7 @@ def export_csv(
     for segment in segments:
         writer.writerow([
             assignment["video_id"],
+            assignment["video_title"],
             assignment["filename"],
             assignment["author_name"],
             assignment["author_email"],
