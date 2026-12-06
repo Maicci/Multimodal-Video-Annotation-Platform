@@ -225,10 +225,7 @@ async function exportAnnotation(
       {!loading && !error && items.length > 0 && queueSections.map(({ title, rows }) => (
         <section key={title}><h2>{title} ({rows.length})</h2><ul className="review-queue">
           {rows.map((item) => <li key={item.id}>
-            <strong>{item.name}</strong><span>{item.author_name} · {item.status}</span>
-            <button type="button" onClick={() => setSelected(item.id)}>{item.status === "submitted" ? "Review submission" : "View review"}</button>
-          </li>)}
-  <strong>{item.filename}</strong>
+  <strong>{item.name}</strong>
 
   <span>
     {item.author_name} · {item.status}
