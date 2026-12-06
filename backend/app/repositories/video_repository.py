@@ -16,7 +16,7 @@ from app.services.video_storage import StoredVideo
 
 
 _VIDEO_COLUMNS = """
-    id, original_filename, stored_filename, storage_path, uploader_id,
+    id, title, original_filename, stored_filename, storage_path, uploader_id,
     upload_time, file_size_bytes, mime_type, duration_seconds, width,
     height, fps, codec, processing_status, metadata_extracted, processing_error
 """
@@ -24,6 +24,7 @@ _VIDEO_COLUMNS = """
 def _row_to_video(row: dict[str, Any]) -> Video:
     return Video(
         id=str(row["id"]),
+        title=row["title"],
         original_filename=row["original_filename"],
         stored_filename=row["stored_filename"],
         storage_path=row["storage_path"],

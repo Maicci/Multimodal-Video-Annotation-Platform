@@ -96,6 +96,15 @@
   box-shadow: none;
 }
 
+.admin-section td .video-filename {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 400;
+  color: #8f98a6;
+  overflow-wrap: anywhere;
+}
+
 .section-header {
   display: flex;
   justify-content: space-between;

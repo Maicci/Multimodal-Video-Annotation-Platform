@@ -8,6 +8,7 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class Video:
     id: str
+    title: str
     original_filename: str
     stored_filename: str
     storage_path: str

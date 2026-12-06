@@ -113,7 +113,7 @@ def queue(connection: Connection, user: CurrentUser):
     require_reviewer(user)
     return connection.execute("""
         SELECT a.id, a.video_id, a.user_id AS author_id, a.status, a.workflow_version,
-            a.updated_at, v.original_filename AS filename, u.full_name AS author_name
+            a.updated_at, v.title AS name, u.full_name AS author_name
         FROM video_assignments a JOIN videos v ON v.id = a.video_id JOIN users u ON u.id = a.user_id
         WHERE a.status IN ('submitted', 'returned', 'approved')
         ORDER BY (a.status = 'submitted') DESC, a.updated_at, a.id
@@ -126,7 +126,7 @@ def detail(assignment_id: UUID, connection: Connection, user: CurrentUser):
     # Hold the same row lock as decisions so metadata, snapshot and history agree.
     with connection:
         assignment = connection.execute("""
-            SELECT a.*, u.full_name AS author_name, v.original_filename AS filename
+            SELECT a.*, u.full_name AS author_name, v.title AS name
             FROM video_assignments a JOIN users u ON u.id = a.user_id JOIN videos v ON v.id = a.video_id
             WHERE a.id = %s FOR UPDATE OF a
         """, (str(assignment_id),)).fetchone()
@@ -140,7 +140,7 @@ def detail(assignment_id: UUID, connection: Connection, user: CurrentUser):
             raise HTTPException(404, "No submitted annotation is available for review")
         return {"id": assignment["id"], "video_id": assignment["video_id"],
                 "author_id": assignment["user_id"], "author_name": assignment["author_name"],
-                "filename": assignment["filename"], "status": assignment["status"],
+                "name": assignment["name"], "status": assignment["status"],
                 "workflow_version": assignment["workflow_version"],
                 "submitted_at": submission["created_at"], "submission_version": submission["version"],
                 **submission["snapshot"], "review_history": review_history(connection, assignment_id),
@@ -162,6 +162,7 @@ def export_json(
             a.video_id,
             a.user_id,
             a.status,
+            v.title AS video_name,
             v.original_filename AS filename,
             u.full_name AS author_name,
             u.email AS author_email
@@ -198,6 +199,7 @@ def export_json(
         "assignment_id": assignment["id"],
         "video": {
             "id": assignment["video_id"],
+            "title": assignment["video_name"],
             "filename": assignment["filename"],
         },
         "annotator": {
@@ -235,6 +237,7 @@ def export_csv(
             a.video_id,
             a.user_id,
             a.status,
+            v.title AS video_title,
             v.original_filename AS filename,
             u.full_name AS author_name,
             u.email AS author_email
@@ -276,6 +279,7 @@ def export_csv(
 
     writer.writerow([
         "video_id",
+        "video_title",
         "filename",
         "annotator_name",
         "annotator_email",
@@ -291,6 +295,7 @@ def export_csv(
     for segment in segments:
         writer.writerow([
             assignment["video_id"],
+            assignment["video_title"],
             assignment["filename"],
             assignment["author_name"],
             assignment["author_email"],
