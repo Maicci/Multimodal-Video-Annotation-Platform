@@ -3,6 +3,7 @@ import TranscriptViewer from "./TranscriptViewer";
 
 export type VideoItem = {
   id: string;
+  title: string;
   filename: string;
   size_bytes: number;
   status: string;
@@ -48,7 +49,7 @@ function VideoList({ videos, onDelete, onView, onAssign, canManageProcessing }: 
         <table className="video-table">
           <thead>
             <tr>
-              <th>Filename</th>
+              <th>Title</th>
               <th>Size</th>
               <th>Status</th>
               <th>Uploaded</th>
@@ -65,7 +66,12 @@ function VideoList({ videos, onDelete, onView, onAssign, canManageProcessing }: 
 
             {videos.map((v) => (
               <tr key={v.id}>
-                <td>{v.filename}</td>
+                <td>
+                  {v.title}
+                  {v.filename !== v.title && (
+                    <small className="video-filename">{v.filename}</small>
+                  )}
+                </td>
                 <td>{(v.size_bytes / 1024 / 1024).toFixed(2)} MB</td>
                 <td>
                   <span className={`video-status ${v.status.toLowerCase()}`}>

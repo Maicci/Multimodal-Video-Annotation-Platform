@@ -75,6 +75,7 @@ def list_all_videos(
     return [
         VideoListItem(
             id=UUID(v.id),
+            title=v.title,
             filename=v.original_filename,
             size_bytes=v.file_size_bytes,
             status=v.processing_status,

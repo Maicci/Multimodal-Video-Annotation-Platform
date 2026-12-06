@@ -15,6 +15,7 @@ class VideoUploadResponse(BaseModel):
 
 class VideoListItem(BaseModel):
     id: UUID
+    title: str
     filename: str
     size_bytes: int
     status: str
