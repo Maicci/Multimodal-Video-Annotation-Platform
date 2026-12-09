@@ -52,7 +52,7 @@ The benchmark measured 5 fixtures:
 
 Two consecutive benchmark repetitions were executed. Valid fixtures completed 10/10 repetitions; the corrupt control failed both repetitions. CFR average wall time was 2.934 s (1.760–4.108 s), human 1.749 s (1.720–1.778 s), MOV 1.736 s (1.725–1.746 s), VFR 1.665 s (1.648–1.682 s), and silent 1.055 s (0.919–1.192 s).
 
-A 50 ms end-timestamp tolerance is now used to accommodate codec/container duration rounding. This prevented the earlier false audio-window-alignment failures.
+A 100 ms end-timestamp tolerance is now used to accommodate codec/container duration rounding. This prevented the earlier false audio-window-alignment failures.
 
 ## Stage limitations
 
@@ -99,6 +99,28 @@ A 30-second segment from the 4KTUBE 1080p, 23.976-fps MKV was benchmarked as `4k
 - Face stage: 3.035 s
 
 This result suggests low pose/face coverage for the sampled film segment, likely affected by distance, motion, shot composition, occlusion, and/or non-frontal faces. A 30-second run with no speech did not provide a reliable Whisper accuracy result. The synthetic and public-sample benchmarks remain separate controls and should not be interpreted as representative of this production-style video.
+
+## Parent-project real-world benchmarks
+
+Two additional 1080p clips outside the repository were benchmarked:
+
+- `floorball.mp4`: 26.690 s, 60 fps nominal, 17.659 s wall time, 562.7 MB peak RSS. Pose landmarks were detected in 7/54 frames; 0/54 face frames produced blendshapes; 4 gesture events; 0 transcripts.
+- `kitara.mp4`: 19.498 s, 30 fps nominal, 9.465 s wall time, 593.6 MB peak RSS. Pose landmarks were detected in 36/37 frames; 0/37 face frames produced blendshapes; 62 gesture events; 0 transcripts.
+
+After changing codec tolerance from 50 ms to 100 ms, `kitara.mp4` completed instead of failing on the 67.554 ms FFprobe/openSMILE duration difference.
+
+## All direct project-directory videos
+
+
+| Fixture | Status | Wall time | Peak RSS | Pose landmarks | Face blendshapes | Gestures | Transcript segments |
+|---|---|---:|---:|---:|---:|---:|---:|
+| boulder_1.mp4 | Completed | 22.371 s | 656.8 MB | 25/26 | 0/26 | 8 | 3 |
+| boulder_2.mp4 | Completed | 45.896 s | 800.1 MB | 79/80 | 0/80 | 73 | 1 |
+| face.mp4 | Completed | 1.941 s | 818.1 MB | 0/4 | 4/4 | 0 | 0 |
+| floorball.mp4 | Completed | 13.784 s | 872.9 MB | 7/54 | 0/54 | 4 | 0 |
+| kitara.mp4 | Completed | 7.293 s | 918.7 MB | 36/37 | 0/37 | 62 | 0 |
+
+Success rate: 5/5 valid direct-directory videos. `boulder_1.mp4` originally exposed an out-of-duration Whisper segment; transcript endpoints are now clamped to media duration and the rerun completed without alignment errors.
 
 ## Reproduction
 

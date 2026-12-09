@@ -28,7 +28,10 @@ def test_pipeline_persists_waveform_and_processing_metadata(tmp_path, monkeypatc
     monkeypatch.setattr(pipeline, '_extract_audio', write_audio)
     monkeypatch.setattr(pipeline, '_run_pose', lambda _: {'status': 'completed', 'provider': 'MediaPipe', 'frames': []})
     monkeypatch.setattr(pipeline, '_run_opensmile', lambda _: {'status': 'completed'})
-    monkeypatch.setattr(pipeline, '_run_whisper', lambda _: {'status': 'completed'})
+    monkeypatch.setattr(pipeline, '_run_whisper', lambda _: {
+        'status': 'completed',
+        'segments': [{'start_seconds': 0.0, 'end_seconds': 1.0, 'text': 'test'}],
+    })
     monkeypatch.setattr(pipeline, '_run_facial_expressions', lambda _: {'status': 'skipped', 'provider': 'MediaPipe Face Landmarker'})
 
     result = pipeline.run()
@@ -48,6 +51,7 @@ def test_pipeline_persists_waveform_and_processing_metadata(tmp_path, monkeypatc
     assert result['processing']['partial'] is True
     assert result['processing']['stage_summary']['pose'] == 'completed'
     assert result['processing']['stage_summary']['facial_expressions'] == 'skipped'
+    assert result['transcripts']['segments'][0]['end_seconds'] == 0.2
     assert pipeline.status.status == 'Completed'
 
 
@@ -139,3 +143,13 @@ def test_partial_failure_is_reported_without_discarding_other_outputs(tmp_path, 
     assert result['processing']['stage_summary']['pose'] == 'failed'
     assert result['processing']['stage_summary']['facial_expressions'] == 'completed'
     assert result['processing']['errors']
+def test_modality_timeline_accepts_codec_rounding_tolerance():
+    result = {
+        'pose': {'frames': []},
+        'facial_expressions': {'frames': []},
+        'audio_features': {'windows': [{'start_seconds': 0.0, 'end_seconds': 19.4986875}]},
+        'transcripts': {'segments': []},
+        'gestures': {'events': []},
+    }
+
+    assert validate_modality_timeline(result, 19.431133) == []

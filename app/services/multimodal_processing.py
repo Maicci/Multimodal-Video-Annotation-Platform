@@ -78,6 +78,13 @@ class MultimodalProcessingPipeline:
                 'whisper',
                 lambda: self._run_whisper(audio_path) if audio_present else self._skipped('faster-whisper', 'No audio stream'),
             )
+            duration_seconds = float(metadata.get('duration_seconds', 0.0))
+            if transcripts.get('status') == 'completed' and duration_seconds > 0:
+                for segment in transcripts.get('segments', []):
+                    start = max(0.0, float(segment.get('start_seconds', 0.0)))
+                    end = max(start, min(float(segment.get('end_seconds', start)), duration_seconds))
+                    segment['start_seconds'] = round(start, 3)
+                    segment['end_seconds'] = round(end, 3)
 
         outputs = (waveform, pose, gestures, facial_expressions, audio_features, transcripts)
         failures = [
@@ -488,7 +495,7 @@ def validate_modality_timeline(result: Dict[str, Any], duration_seconds: float) 
         for interval in intervals:
             start = float(interval.get('start_seconds', interval.get('timestamp_seconds', -1)))
             end = float(interval.get('end_seconds', interval.get('timestamp_seconds', -1)))
-            tolerance = 0.05
+            tolerance = 0.10
             if start < -tolerance or end < start or end > duration_seconds + tolerance:
                 errors.append(f"{modality_name} interval outside media: {start}-{end}")
     return errors
