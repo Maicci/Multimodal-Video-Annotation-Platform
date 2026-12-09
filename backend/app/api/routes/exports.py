@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import logging
+import tempfile
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
+from starlette.background import BackgroundTask
 
 from app.api.dependencies import Connection, get_current_user
-from app.services.export_service import build_csv, build_json_export
+from app.services.export_service import build_csv, build_json_export, write_json_export
+from app.services.video_storage import analysis_directory
 from app.services.agreement_service import raw_percentage, cohens_kappa, temporal_overlap
 
 router = APIRouter(tags=["exports"])
+logger = logging.getLogger(__name__)
 
 
 def require_export_role(user: dict) -> dict:
@@ -65,15 +70,37 @@ def export_json(connection: Connection, user=Depends(get_current_user)):
         ORDER BY s.video_id, s.author_id, s.start_time
     """).fetchall()
     processing = connection.execute("""
-        SELECT DISTINCT ON (video_id) video_id, result
-        FROM processing_jobs
-        WHERE status = 'COMPLETED' AND result IS NOT NULL
-        ORDER BY video_id, created_at DESC, id DESC
+        SELECT DISTINCT ON (j.video_id, j.job_type) j.id, j.video_id, j.job_type, j.result, v.storage_path
+        FROM processing_jobs j JOIN videos v ON v.id = j.video_id
+        WHERE j.result IS NOT NULL AND (
+            j.status = 'COMPLETED' OR (j.job_type = 'multimodal' AND j.status = 'FAILED')
+        )
+        ORDER BY j.video_id, j.job_type, j.created_at DESC, j.id DESC
     """).fetchall()
     payload = build_json_export(videos, humans, processing)
-    return JSONResponse(payload, headers={
-        "Content-Disposition": "attachment; filename=annotations.json",
-    })
+    headers = {"Content-Disposition": "attachment; filename=annotations.json"}
+    analysis_files = {
+        str(row["video_id"]): analysis_directory(row["storage_path"], row["video_id"], row["id"]) / "processing.json"
+        for row in processing if row["job_type"] == "multimodal"
+    }
+    if not analysis_files:
+        return JSONResponse(payload, headers=headers)
+
+    # Finish assembling the export before sending headers so missing artifacts produce
+    # an explicit error and concurrent video deletion cannot truncate a successful response.
+    output = tempfile.TemporaryFile()
+    try:
+        write_json_export(output, payload, analysis_files)
+        output.seek(0)
+    except OSError as error:
+        output.close()
+        logger.exception("Could not assemble automatic analysis export")
+        raise HTTPException(503, "Unable to read or assemble the stored analysis export") from error
+    except BaseException:
+        output.close()
+        raise
+    return StreamingResponse(iter(lambda: output.read(256 * 1024), b""), media_type="application/json",
+                             headers=headers, background=BackgroundTask(output.close))
 
 
 @router.get("/api/exports/agreement/{video_id}")

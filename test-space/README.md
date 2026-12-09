@@ -1,6 +1,6 @@
 # Local test space
 
-This Docker Compose setup runs the current frontend and backend with a private
+This Docker Compose setup runs the frontend, API and CPU analysis worker with a private
 PostgreSQL database and video storage. It uses test credentials and binds web
 ports to your own computer only. Do not use it for real data or deployment.
 
@@ -26,15 +26,18 @@ To stop, press Ctrl+C, then run
 space's database and uploaded videos, run
 `docker compose -f test-space/compose.yaml down -v`.
 
-In the frontend, sign in, upload an MP4 or MOV, then select **View** from the
-video list. The player and annotation controls are still a prototype; the API
-documentation exposes the backend endpoints for more direct testing.
+In the frontend, sign in and upload an MP4 or MOV. **View** becomes available
+when media preparation finishes. The separate analysis status goes from
+`QUEUED` to `RUNNING` to `COMPLETED` or `FAILED`. The list refreshes automatically.
+Open **View transcript** when speech extraction succeeds. Use **Retry analysis**
+after a failed run or **Run analysis** for a video uploaded before this feature.
+The [processing guide](../docs/processing.md) describes the outputs, model downloads
+and restart behavior. Rebuild the worker after changing its code with
+`docker compose -f test-space/compose.yaml up -d --build ml-worker`.
 
 After a backend schema change, restart the backend with
 `docker compose -f test-space/compose.yaml restart backend`. A video that already
-shows `FAILED` will not be processed again automatically; delete that test
-upload and upload it again. The list refreshes every few seconds, and **View**
-becomes available after processing reaches `COMPLETED`.
+shows a failed **video** status needs to be deleted and uploaded again.
 
 To test annotation saving, open a completed video, choose **+ New segment**,
 enter a title, time range, and description, then choose **Save segment**. Go
@@ -65,6 +68,15 @@ For an already running app, run the browser tests without stopping its services:
 
 ```powershell
 docker compose -f test-space/compose.yaml --profile e2e run --rm --build --no-deps e2e
+```
+
+To exercise actual model inference, start the stack and run the two-upload browser test.
+It uploads a silent variable-frame-rate clip and a clip with synthesized speech.
+It checks each visual sample against the player's frame timeline, verifies the
+recognized words and confirms that the two uploads have separate results.
+
+```sh
+docker compose -f test-space/compose.yaml --profile e2e run --rm --build --no-deps -e E2E_REAL_ANALYSIS=1 e2e npx playwright test --config=tests/e2e/playwright.config.ts --grep 'two uploads run independent automatic analyses'
 ```
 
 Reports, screenshots and failure traces are saved under

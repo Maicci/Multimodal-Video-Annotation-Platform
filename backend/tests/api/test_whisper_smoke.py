@@ -8,7 +8,11 @@ from app.main import create_app
 
 
 @pytest.mark.skipif(os.getenv("RUN_WHISPER_SMOKE") != "1", reason="Set RUN_WHISPER_SMOKE=1 for the real model test")
-def test_real_speech_transcription(test_database_url, tmp_path):
+def test_real_speech_transcription_on_a_legacy_upload(test_database_url, tmp_path, monkeypatch):
+    # Older uploads have ready media but no multimodal job. Exercise their
+    # standalone Whisper fallback with real FFmpeg, inference and persistence.
+    # The browser suite covers normal uploads through the dedicated worker.
+    monkeypatch.setattr("app.repositories.video_repository.enqueue_analysis", lambda connection, video_id: None)
     video = tmp_path / "speech.mp4"
     subprocess.run([
         "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=160x90:r=10",

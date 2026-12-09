@@ -7,7 +7,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 logger = logging.getLogger(__name__)
 CHUNK_SIZE_BYTES = 1024 * 1024
@@ -65,12 +65,18 @@ def remove_stored_video(stored_video: StoredVideo) -> None:
         logger.exception("Could not remove stored video %s", stored_video.path)
 
 
-def remove_video_files(video_path: Path) -> None:
+def analysis_directory(source_path: str | Path, video_id: str | UUID, job_id: str | UUID) -> Path:
+    """Derive a run's artifact directory from trusted storage and database IDs."""
+    return Path(source_path).parent.parent / "analysis" / str(UUID(str(video_id))) / str(UUID(str(job_id)))
+
+
+def remove_video_files(video_path: Path, video_id: UUID) -> None:
     """Delete a stored video and the related files.
     Layout
         <root>/original/<stem>.<ext>   the video itself
         <root>/timelines/<stem>.npy    frame timeline
         <root>/thumbnails/<stem>/      thumbnail images
+        <root>/analysis/<video_id>/    every ML attempt for this upload
     Missing files are fine; problems are logged, never raised.
     """
     root = video_path.parent.parent
@@ -80,5 +86,8 @@ def remove_video_files(video_path: Path) -> None:
         (root / "waveforms" / f"{stem}.json").unlink(missing_ok=True)
         (root / "timelines" / f"{stem}.npy").unlink(missing_ok=True)
         shutil.rmtree(root / "thumbnails" / stem, ignore_errors=True)
+        analysis = root / "analysis" / str(video_id)
+        if analysis.exists():
+            shutil.rmtree(analysis)
     except OSError:
         logger.exception("Could not remove files of video %s", video_path)

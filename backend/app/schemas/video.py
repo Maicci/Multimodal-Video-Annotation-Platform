@@ -23,6 +23,9 @@ class VideoListItem(BaseModel):
     duration: float | None = None
 
     processing_error: str | None = None
+    analysis_status: str | None = None
+    analysis_error: str | None = None
+    analysis_job_id: UUID | None = None
     transcription_status: str | None = None
     transcription_error: str | None = None
     transcription_job_id: UUID | None = None

@@ -9,6 +9,7 @@ from uuid import uuid4
 import psycopg
 
 from app.db.models.video import Video
+from app.repositories.analysis_jobs import enqueue_analysis
 from app.services.video_metadata import VideoMetadata
 from app.services.video_storage import StoredVideo
 
@@ -119,6 +120,10 @@ def create_video(
         raise RuntimeError("Video insert returned no row")
     return _row_to_video(row)
 
+class VideoProcessingBusy(Exception):
+    """A running task still needs the source or its output directory."""
+
+
 def delete_video(
     connection: psycopg.Connection[dict[str, Any]], video_id: str
 ) -> Video | None:
@@ -127,6 +132,21 @@ def delete_video(
     Returns None when no video with this id exists.
     """
     with connection:
+        # A queued ML job can be cancelled by the cascade. Lock the job before
+        # checking its status so a worker cannot claim it during deletion.
+        video = connection.execute(
+            "SELECT processing_status FROM videos WHERE id = %s FOR UPDATE", (video_id,)
+        ).fetchone()
+        if video is None:
+            return None
+        if video["processing_status"] == "RUNNING":
+            raise VideoProcessingBusy
+        active = connection.execute("""
+            SELECT job_type, status FROM processing_jobs
+            WHERE video_id = %s AND status IN ('QUEUED', 'RUNNING') FOR UPDATE
+        """, (video_id,))
+        if any(job["job_type"] != "multimodal" or job["status"] == "RUNNING" for job in active):
+            raise VideoProcessingBusy
         row = connection.execute(
             f"DELETE FROM videos WHERE id = %s RETURNING {_VIDEO_COLUMNS}",
             (video_id,),
@@ -181,8 +201,9 @@ def fail_video_processing(connection: psycopg.Connection, video_id: str, error: 
 
 
 def complete_video_processing(connection: psycopg.Connection, video_id: str) -> None:
+    """Make playback available and hand the prepared video to ML atomically."""
     with connection:
-        connection.execute(
+        prepared = connection.execute(
             """
             UPDATE videos
             SET processing_status = 'COMPLETED', updated_at = %s
@@ -190,3 +211,5 @@ def complete_video_processing(connection: psycopg.Connection, video_id: str) -> 
             """,
             (datetime.now(timezone.utc), video_id),
         )
+        if prepared.rowcount == 1:
+            enqueue_analysis(connection, video_id)

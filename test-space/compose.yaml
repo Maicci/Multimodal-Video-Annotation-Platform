@@ -23,7 +23,7 @@ services:
       JWT_SECRET_KEY: local-test-only-secret-key-change-before-deployment
       INITIAL_ADMIN_EMAIL: admin@example.com
       INITIAL_ADMIN_PASSWORD: test-password-123
-      WHISPER_MODEL: tiny
+      WHISPER_MODEL: ${WHISPER_MODEL:-tiny}
       WHISPER_CACHE_DIR: /workspace/models
       VIDEO_STORAGE_PATH: /workspace/storage/videos/original
     volumes:
@@ -41,6 +41,22 @@ services:
       db:
         condition: service_healthy
     command: ["uvicorn", "app.main:app", "--app-dir", "/workspace/backend", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+
+  ml-worker:
+    build:
+      context: ..
+      dockerfile: test-space/ml-worker.Dockerfile
+    environment:
+      DATABASE_URL: postgresql://test_user:test_password@db:5432/video_annotation
+      WHISPER_CACHE_DIR: /workspace/models
+      ML_JOB_TIMEOUT_SECONDS: ${ML_JOB_TIMEOUT_SECONDS:-3600}
+    volumes:
+      - test_videos:/workspace/storage/videos
+      - whisper_models:/workspace/models
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
 
   frontend:
     build:
@@ -61,6 +77,8 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+      ml-worker:
+        condition: service_started
     command: ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
 
   e2e:
@@ -73,6 +91,7 @@ services:
       TEST_ADMIN_EMAIL: admin@example.com
       TEST_ADMIN_PASSWORD: test-password-123
       E2E_BROWSER: ${E2E_BROWSER:-chromium}
+      E2E_REAL_ANALYSIS: ${E2E_REAL_ANALYSIS:-0}
       E2E_ARTIFACT_DIR: /artifacts
     volumes:
       - ./artifacts:/artifacts

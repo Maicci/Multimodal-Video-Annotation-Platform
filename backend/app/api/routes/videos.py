@@ -15,7 +15,9 @@ from fastapi.responses import JSONResponse, Response
 from app.api.dependencies import Connection, CurrentUser, get_settings
 from app.core.config import Settings
 from app.api.video_access import require_video_access, create_media_token
+from app.repositories.analysis_jobs import admin_job_statuses
 from app.repositories.video_repository import (
+    VideoProcessingBusy,
     create_video,
     delete_video,
     find_video_by_content_hash,
@@ -67,11 +69,9 @@ def list_all_videos(
             "SELECT video_id FROM video_assignments WHERE user_id = %s", (str(user["id"]),)
         ).fetchall()}
         videos = [video for video in videos if str(video.id) in assigned]
-    jobs = {}
+    analyses, transcripts = {}, {}
     if user["role"] == "administrator":
-        jobs = {str(row["video_id"]): row for row in connection.execute(
-            "SELECT DISTINCT ON (video_id) id, video_id, status, error FROM processing_jobs ORDER BY video_id, created_at DESC, id DESC"
-        ).fetchall()}
+        analyses, transcripts = admin_job_statuses(connection)
     return [
         VideoListItem(
             id=UUID(v.id),
@@ -82,9 +82,12 @@ def list_all_videos(
             uploaded_at=v.upload_time,
             duration=v.duration_seconds,
             processing_error=v.processing_error if user["role"] == "administrator" else None,
-            transcription_status=jobs.get(v.id, {}).get("status"),
-            transcription_error=jobs.get(v.id, {}).get("error"),
-            transcription_job_id=jobs.get(v.id, {}).get("id"),
+            analysis_status=analyses.get(v.id, {}).get("status"),
+            analysis_error=analyses.get(v.id, {}).get("error"),
+            analysis_job_id=analyses.get(v.id, {}).get("id"),
+            transcription_status=transcripts.get(v.id, {}).get("status"),
+            transcription_error=transcripts.get(v.id, {}).get("error"),
+            transcription_job_id=transcripts.get(v.id, {}).get("id"),
         )
         for v in videos
     ]
@@ -107,11 +110,10 @@ def remove_video(
     if user.get("role") != "administrator":
         return _error(403, "Administrator role required")
 
-    busy = connection.execute("SELECT 1 FROM processing_jobs WHERE video_id = %s AND status IN ('QUEUED', 'RUNNING')", (str(video_id),)).fetchone()
-    if busy:
-        return _error(409, "Wait for transcription to finish before deleting this video")
     try:
         video = delete_video(connection, str(video_id))
+    except VideoProcessingBusy:
+        return _error(409, "Wait for processing to finish before deleting this video")
     except psycopg.errors.ForeignKeyViolation:
         return _error(409, "Video still has related data")
     except psycopg.Error:
@@ -121,7 +123,7 @@ def remove_video(
     if video is None:
         return _error(404, "Video not found")
 
-    remove_video_files(Path(video.storage_path))
+    remove_video_files(Path(video.storage_path), video_id)
     return Response(status_code=204)
 
 @router.post(

@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { deleteTestVideo } from './delete-test-video';
 
 test('administrator approves and assigns a video that the annotator can annotate', async ({ page, request }) => {
   const tempDir = mkdtempSync(join(tmpdir(), 'assignment-e2e-'));
@@ -153,8 +154,7 @@ test('administrator approves and assigns a video that the annotator can annotate
           }
         }
         if (videoId) {
-          const deleted = await request.delete(`/api/videos/${videoId}`, { headers });
-          if (deleted.status() !== 204) throw new Error(`Could not remove test video (${deleted.status()})`);
+          await deleteTestVideo(request, videoId, headers);
         }
         if (userId) {
           const deleted = await request.delete(`/api/users/${userId}`, { headers });
