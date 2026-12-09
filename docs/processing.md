@@ -12,20 +12,6 @@ Per-video artifacts are written beside the uploaded source under `artifacts/`. `
 
 The queue and job state live only in this server process. Restarting the server loses job status; this is deliberately a minimal prototype, not a durable queue or a multi-worker deployment.
 
-### Run the standalone processor in Docker
-
-The `processing` target includes FFmpeg, the pinned ML packages, and the Linux graphics libraries MediaPipe loads for pose and face analysis on the CPU. From the repository root, place the pose model described above in `models/pose_landmarker_lite.task`. For facial analysis, also save the [Face Landmarker model](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) as `models/face_landmarker.task`.
-
-```sh
-docker build --target processing -f test-space/backend.Dockerfile -t annotation-processing .
-docker run --rm -p 127.0.0.1:8001:8000 \
-  --mount "type=bind,source=$PWD/models,target=/workspace/models,readonly" \
-  --volume annotation-processing-uploads:/workspace/data/uploads \
-  annotation-processing
-```
-
-Open the demo at `http://127.0.0.1:8001`. Its processing API uses the upload and job endpoints above. The regular Compose stack uses the `backend` target for the main annotation app.
-
 ## OpenPose feasibility and backend decision
 
 OpenPose supports CPU-only and GPU-backed build configurations, but a successful build and inference test have not been completed for this prototype. Its buildability is therefore unverified, not disproven. Keep MediaPipe Pose Landmarker Lite as the prototype backend because it is integrated and has a successful sample-video run recorded below. Revisit OpenPose if its output quality or compatibility becomes a requirement, and verify it with a build and sample inference before switching.
