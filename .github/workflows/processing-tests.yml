@@ -3,11 +3,15 @@ name: Processing tests
 on:
   push:
     paths:
+      - "app/services/multimodal_processing.py"
       - "processing/**"
+      - "tests/test_processing.py"
       - ".github/workflows/processing-tests.yml"
   pull_request:
     paths:
+      - "app/services/multimodal_processing.py"
       - "processing/**"
+      - "tests/test_processing.py"
       - ".github/workflows/processing-tests.yml"
 
 jobs:
@@ -20,14 +24,4 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install pytest
       - name: Run processing tests
-        run: |
-          if python -m pytest processing/tests; then
-            :
-          else
-            status=$?
-            if [ "$status" -eq 5 ]; then
-              echo "No tests collected; allowing the workflow to pass until tests are added."
-            else
-              exit "$status"
-            fi
-          fi
+        run: python -m pytest tests/test_processing.py processing/tests

@@ -1,4 +1,6 @@
 """Submission lifecycle, immutable review snapshots, permissions and persistence."""
+import csv
+import io
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -220,3 +222,56 @@ def test_annotator_cannot_export_annotations(workflow, format):
     review_id = client.get("/api/reviews", headers=admin).json()[0]["id"]
     assert client.get(f"/api/reviews/{review_id}/export/{format}",
                       headers=author).status_code == 403
+
+
+def test_research_agreement_compares_two_annotators_on_the_same_video(workflow):
+    client, admin, users, base, _ = workflow
+    video_id = base.rsplit("/", 1)[1]
+    author, peer = users["annotator"], users["other"]
+    assigned = client.post("/api/assignments", headers=admin, json={
+        "video_id": video_id, "annotator_id": peer["id"],
+    })
+    assert assigned.status_code == 200
+    save_work(client, base, author["headers"])  # Covers 0.1 to 2.5 seconds.
+    segment = client.post(f"{base}/segments", headers=peer["headers"], json={
+        "title": "Speech", "start_time": 1.3, "end_time": 2.5,
+    })
+    assert segment.status_code == 201
+
+    url = f"/api/exports/agreement/{video_id}"
+    assert client.get(url).status_code == 401
+    assert client.get(url, headers=author["headers"]).status_code == 403
+    response = client.get(url, headers=users["reviewer"]["headers"])
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert report["video_id"] == video_id
+    comparison, = report["comparisons"]
+    assert {comparison["annotator_a"], comparison["annotator_b"]} == {author["id"], peer["id"]}
+    assert comparison["segment_count_a"] == comparison["segment_count_b"] == 1
+    assert comparison["mean_temporal_overlap"] == 0.5
+
+
+def test_research_exports_include_current_human_annotations(workflow):
+    client, admin, users, base, _ = workflow
+    author = users["annotator"]
+    segment = save_work(client, base, author["headers"])
+    for path in ("/api/exports/json", "/api/exports/csv"):
+        assert client.get(path).status_code == 401
+        assert client.get(path, headers=author["headers"]).status_code == 403
+
+    response = client.get("/api/exports/json", headers=admin)
+    assert response.status_code == 200, response.text
+    video, = response.json()["videos"]
+    assert video["id"] == segment["video_id"]
+    contributor, = video["human_annotations"]
+    assert contributor["annotator_id"] == author["id"]
+    exported_segment, = contributor["segments"]
+    assert exported_segment["id"] == segment["id"]
+    assert contributor["video_summaries"] == [{"summary": "Whole video", "version": 1}]
+
+    response = client.get("/api/exports/csv", headers=users["reviewer"]["headers"])
+    assert response.status_code == 200, response.text
+    row, = csv.DictReader(io.StringIO(response.text))
+    assert row["segment_id"] == segment["id"]
+    assert row["annotator_id"] == author["id"]
+    assert row["source_filename"] == "review.mp4"
