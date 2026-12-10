@@ -1,0 +1,150 @@
+{
+  "failed": 1,
+  "fixture_count": 6,
+  "results": [
+    {
+      "duration_seconds": 1.715,
+      "errors": [],
+      "fixture": "cfr.mp4",
+      "peak_rss_mb": 615.1,
+      "platform": "Linux-7.2.15-76070215-generic-x86_64-with-glibc2.42",
+      "python": "3.13.15",
+      "repetitions": 2,
+      "status": "Completed",
+      "successful_repetitions": 2,
+      "tool_durations": {
+        "mediapipe_face": 0.193,
+        "mediapipe_pose": 0.628,
+        "opensmile": 0.204,
+        "pose_gestures": 0.0,
+        "waveform": 0.025,
+        "whisper": 0.567
+      },
+      "wall_seconds": 1.76,
+      "wall_seconds_average": 2.934,
+      "wall_seconds_max": 4.108,
+      "wall_seconds_min": 1.76,
+      "warnings": []
+    },
+    {
+      "duration_seconds": null,
+      "errors": [
+        "CalledProcessError: Command '['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', 'processing/tests/fixtures/benchmark/corrupt.mp4']' returned non-zero exit status 1."
+      ],
+      "fixture": "corrupt.mp4",
+      "peak_rss_mb": 615.1,
+      "platform": "Linux-7.2.15-76070215-generic-x86_64-with-glibc2.42",
+      "python": "3.13.15",
+      "repetitions": 2,
+      "status": "Failed",
+      "successful_repetitions": 0,
+      "tool_durations": {},
+      "wall_seconds": 0.033,
+      "wall_seconds_average": null,
+      "wall_seconds_max": null,
+      "wall_seconds_min": null,
+      "warnings": []
+    },
+    {
+      "duration_seconds": 1.732,
+      "errors": [],
+      "fixture": "human.mp4",
+      "peak_rss_mb": 726.1,
+      "platform": "Linux-7.2.15-76070215-generic-x86_64-with-glibc2.42",
+      "python": "3.13.15",
+      "repetitions": 2,
+      "status": "Completed",
+      "successful_repetitions": 2,
+      "tool_durations": {
+        "mediapipe_face": 0.261,
+        "mediapipe_pose": 0.606,
+        "opensmile": 0.197,
+        "pose_gestures": 0.0,
+        "waveform": 0.052,
+        "whisper": 0.508
+      },
+      "wall_seconds": 1.778,
+      "wall_seconds_average": 1.749,
+      "wall_seconds_max": 1.778,
+      "wall_seconds_min": 1.72,
+      "warnings": []
+    },
+    {
+      "duration_seconds": 1.674,
+      "errors": [],
+      "fixture": "mov.mov",
+      "peak_rss_mb": 803.3,
+      "platform": "Linux-7.2.15-76070215-generic-x86_64-with-glibc2.42",
+      "python": "3.13.15",
+      "repetitions": 2,
+      "status": "Completed",
+      "successful_repetitions": 2,
+      "tool_durations": {
+        "mediapipe_face": 0.193,
+        "mediapipe_pose": 0.658,
+        "opensmile": 0.175,
+        "pose_gestures": 0.0,
+        "waveform": 0.027,
+        "whisper": 0.531
+      },
+      "wall_seconds": 1.725,
+      "wall_seconds_average": 1.736,
+      "wall_seconds_max": 1.746,
+      "wall_seconds_min": 1.725,
+      "warnings": []
+    },
+    {
+      "duration_seconds": 1.158,
+      "errors": [],
+      "fixture": "silent.mp4",
+      "peak_rss_mb": 803.3,
+      "platform": "Linux-7.2.15-76070215-generic-x86_64-with-glibc2.42",
+      "python": "3.13.15",
+      "repetitions": 2,
+      "status": "Completed",
+      "successful_repetitions": 2,
+      "tool_durations": {
+        "mediapipe_face": 0.175,
+        "mediapipe_pose": 0.945,
+        "opensmile": 0.0,
+        "pose_gestures": 0.0,
+        "waveform": 0.0,
+        "whisper": 0.0
+      },
+      "wall_seconds": 1.192,
+      "wall_seconds_average": 1.055,
+      "wall_seconds_max": 1.192,
+      "wall_seconds_min": 0.919,
+      "warnings": [
+        "FFmpeg waveform: No audio stream",
+        "openSMILE: No audio stream",
+        "faster-whisper: No audio stream"
+      ]
+    },
+    {
+      "duration_seconds": 1.64,
+      "errors": [],
+      "fixture": "vfr.mp4",
+      "peak_rss_mb": 975.4,
+      "platform": "Linux-7.2.15-76070215-generic-x86_64-with-glibc2.42",
+      "python": "3.13.15",
+      "repetitions": 2,
+      "status": "Completed",
+      "successful_repetitions": 2,
+      "tool_durations": {
+        "mediapipe_face": 0.167,
+        "mediapipe_pose": 0.637,
+        "opensmile": 0.217,
+        "pose_gestures": 0.0,
+        "waveform": 0.025,
+        "whisper": 0.497
+      },
+      "wall_seconds": 1.682,
+      "wall_seconds_average": 1.665,
+      "wall_seconds_max": 1.682,
+      "wall_seconds_min": 1.648,
+      "warnings": []
+    }
+  ],
+  "successful": 5
+}

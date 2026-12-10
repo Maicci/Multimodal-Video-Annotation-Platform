@@ -20,6 +20,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 POSE_MODEL_PATH = Path(os.getenv('MEDIAPIPE_POSE_MODEL', BASE_DIR / 'models/pose_landmarker_lite.task'))
+FACIAL_EXPRESSION_MODEL_PATH = Path(os.getenv('MEDIAPIPE_FACE_MODEL', BASE_DIR / 'models/face_landmarker.task'))
 
 
 @dataclass
@@ -61,6 +62,14 @@ class MultimodalProcessingPipeline:
             if waveform.get('status') == 'completed':
                 self._write_json_artifact(artifact_dir / 'waveform.json', waveform)
             pose = self._timed_tool('mediapipe_pose', lambda: self._run_pose(self.source_path))
+            gestures = self._timed_tool(
+                'pose_gestures',
+                lambda: self._derive_gestures(pose),
+            )
+            facial_expressions = self._timed_tool(
+                'mediapipe_face',
+                lambda: self._run_facial_expressions(self.source_path),
+            )
             audio_features = self._timed_tool(
                 'opensmile',
                 lambda: self._run_opensmile(audio_path) if audio_present else self._skipped('openSMILE', 'No audio stream'),
@@ -69,12 +78,24 @@ class MultimodalProcessingPipeline:
                 'whisper',
                 lambda: self._run_whisper(audio_path) if audio_present else self._skipped('faster-whisper', 'No audio stream'),
             )
+            duration_seconds = float(metadata.get('duration_seconds', 0.0))
+            if transcripts.get('status') == 'completed' and duration_seconds > 0:
+                for segment in transcripts.get('segments', []):
+                    start = max(0.0, float(segment.get('start_seconds', 0.0)))
+                    end = max(start, min(float(segment.get('end_seconds', start)), duration_seconds))
+                    segment['start_seconds'] = round(start, 3)
+                    segment['end_seconds'] = round(end, 3)
 
-        outputs = (waveform, pose, audio_features, transcripts)
+        outputs = (waveform, pose, gestures, facial_expressions, audio_features, transcripts)
         failures = [
             f"{output.get('provider', 'processor')}: {output.get('error', output.get('status'))}"
             for output in outputs
-            if output.get('status') in ('failed', 'unavailable')
+            if output.get('status') == 'failed'
+        ]
+        warnings = [
+            f"{output.get('provider', 'processor')}: {output.get('error', output.get('reason', output.get('status')))}"
+            for output in outputs
+            if output.get('status') in ('unavailable', 'skipped')
         ]
         metadata_path = 'artifacts/processing.json'
         result = {
@@ -82,6 +103,8 @@ class MultimodalProcessingPipeline:
             'source_metadata': metadata,
             'waveform': waveform,
             'pose': pose,
+            'gestures': gestures,
+            'facial_expressions': facial_expressions,
             'audio_features': audio_features,
             'transcripts': transcripts,
             'timeline_alignment': {
@@ -96,6 +119,8 @@ class MultimodalProcessingPipeline:
                 'tools': {
                     'waveform': waveform['duration_seconds'],
                     'mediapipe_pose': pose['duration_seconds'],
+                    'pose_gestures': gestures['duration_seconds'],
+                    'mediapipe_face': facial_expressions['duration_seconds'],
                     'opensmile': audio_features['duration_seconds'],
                     'whisper': transcripts['duration_seconds'],
                 },
@@ -104,9 +129,33 @@ class MultimodalProcessingPipeline:
                     'metadata': metadata_path,
                 },
                 'errors': failures,
+                'warnings': warnings,
+                'partial': bool(failures or warnings),
+                'stage_summary': {
+                    output_name: output.get('status', 'unknown')
+                    for output_name, output in {
+                        'waveform': waveform,
+                        'pose': pose,
+                        'gestures': gestures,
+                        'facial_expressions': facial_expressions,
+                        'audio_features': audio_features,
+                        'transcripts': transcripts,
+                    }.items()
+                },
                 'process_peak_rss_mb': self._peak_rss_mb(),
+                'environment': {
+                    'platform': os.environ.get('PYTHON_PLATFORM') or __import__('platform').platform(),
+                    'python': __import__('platform').python_version(),
+                    'ffmpeg': self._tool_version('ffmpeg'),
+                },
             },
         }
+        alignment_errors = validate_modality_timeline(result, float(metadata.get('duration_seconds', 0.0)))
+        result['processing']['errors'].extend(alignment_errors)
+        if alignment_errors:
+            result['processing']['status'] = 'Failed'
+            self.status.status = 'Failed'
+            self.status.message = '; '.join(result['processing']['errors'])
         self._write_json_artifact(artifact_dir / 'processing.json', result)
         self.status.status = result['processing']['status']
         self.status.message = '; '.join(failures) if failures else 'Processing finished.'
@@ -184,6 +233,7 @@ class MultimodalProcessingPipeline:
             capture_output=True,
             text=True,
             check=True,
+            timeout=float(os.getenv('FFMPEG_AUDIO_TIMEOUT_SECONDS', '120')),
         )
 
     @staticmethod
@@ -259,6 +309,100 @@ class MultimodalProcessingPipeline:
         }
 
     @staticmethod
+    def _run_facial_expressions(source_path: Path) -> Dict[str, Any]:
+        if not FACIAL_EXPRESSION_MODEL_PATH.is_file():
+            return {
+                'provider': 'MediaPipe Face Landmarker',
+                'status': 'skipped',
+                'reason': f'Face model not found at {FACIAL_EXPRESSION_MODEL_PATH}; set MEDIAPIPE_FACE_MODEL.',
+                'frames': [],
+            }
+
+        import cv2
+        import mediapipe as mp
+        from mediapipe.tasks import python as mp_python
+        from mediapipe.tasks.python import vision
+
+        options = vision.FaceLandmarkerOptions(
+            base_options=mp_python.BaseOptions(model_asset_path=str(FACIAL_EXPRESSION_MODEL_PATH)),
+            running_mode=vision.RunningMode.VIDEO,
+            output_face_blendshapes=True,
+            num_faces=1,
+        )
+        capture = cv2.VideoCapture(str(source_path))
+        frames: List[Dict[str, Any]] = []
+        sample_interval = 0.5
+        next_sample = 0.0
+        with vision.FaceLandmarker.create_from_options(options) as detector:
+            while True:
+                ok, frame = capture.read()
+                if not ok:
+                    break
+                timestamp = capture.get(cv2.CAP_PROP_POS_MSEC) / 1000.0
+                if timestamp + 0.001 < next_sample:
+                    continue
+                next_sample = timestamp + sample_interval
+                image = mp.Image(
+                    image_format=mp.ImageFormat.SRGB,
+                    data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB),
+                )
+                result = detector.detect_for_video(image, max(0, round(timestamp * 1000)))
+                blendshapes = []
+                if result.face_blendshapes:
+                    blendshapes = [
+                        {'category': category.category_name, 'score': float(category.score)}
+                        for category in result.face_blendshapes[0]
+                    ]
+                frames.append({'timestamp_seconds': round(timestamp, 3), 'blendshapes': blendshapes})
+        capture.release()
+        return {
+            'provider': 'MediaPipe Face Landmarker',
+            'model': FACIAL_EXPRESSION_MODEL_PATH.name,
+            'status': 'completed',
+            'representation': 'face blendshape scores',
+            'frames': frames,
+        }
+
+    @staticmethod
+    def _derive_gestures(pose: Dict[str, Any]) -> Dict[str, Any]:
+        events: List[Dict[str, Any]] = []
+        if pose.get('status') != 'completed':
+            return {
+                'provider': 'pose gesture rules',
+                'status': 'skipped',
+                'reason': 'Pose landmarks are unavailable',
+                'events': [],
+            }
+
+        previous: Dict[int, Dict[str, float]] = {}
+        for frame in pose.get('frames', []):
+            timestamp = float(frame['timestamp_seconds'])
+            landmarks = {landmark['index']: landmark for landmark in frame.get('landmarks', [])}
+            for index in (11, 12, 13, 14, 15, 16):
+                if index not in landmarks:
+                    continue
+                current = landmarks[index]
+                prior = previous.get(index)
+                if prior:
+                    vertical_delta = float(current['y']) - prior['y']
+                    if abs(vertical_delta) >= 0.08:
+                        events.append({
+                            'timestamp_seconds': timestamp,
+                            'end_seconds': timestamp,
+                            'type': 'hand_raise' if index in (15, 16) and vertical_delta < 0 else 'hand_lower',
+                            'landmark_index': index,
+                            'confidence': float(current.get('visibility', 0.0)),
+                        })
+                previous[index] = {'y': float(current['y'])}
+
+        return {
+            'provider': 'pose gesture rules',
+            'status': 'completed',
+            'rule': 'significant vertical wrist/elbow movement',
+            'events': events,
+        }
+
+    @staticmethod
     def _run_opensmile(audio_path: Path) -> Dict[str, Any]:
         import numpy as np
         import opensmile
@@ -302,6 +446,15 @@ class MultimodalProcessingPipeline:
         }
 
     @staticmethod
+    def _tool_version(tool: str) -> Optional[str]:
+        try:
+            completed = subprocess.run([tool, '-version'], capture_output=True, text=True, check=True)
+            first_line = completed.stdout.splitlines()[0] if completed.stdout else None
+            return first_line[:200] if first_line else None
+        except (OSError, subprocess.CalledProcessError, IndexError):
+            return None
+
+    @staticmethod
     def _peak_rss_mb() -> Optional[float]:
         try:
             with open('/proc/self/status', encoding='utf-8') as status_file:
@@ -311,6 +464,41 @@ class MultimodalProcessingPipeline:
         except OSError:
             return None
         return None
+
+
+def validate_modality_timeline(result: Dict[str, Any], duration_seconds: float) -> List[str]:
+    """Return actionable errors for outputs outside the shared media timeline."""
+    errors: List[str] = []
+    if duration_seconds < 0:
+        return ['duration_seconds must be non-negative']
+
+    pose = result.get('pose', {})
+    for frame in pose.get('frames', []) if isinstance(pose, dict) else []:
+        timestamp = float(frame.get('timestamp_seconds', -1))
+        if timestamp < 0 or timestamp > duration_seconds:
+            errors.append(f"pose timestamp outside media: {timestamp}")
+
+    facial = result.get('facial_expressions', {})
+    for frame in facial.get('frames', []) if isinstance(facial, dict) else []:
+        timestamp = float(frame.get('timestamp_seconds', -1))
+        if timestamp < 0 or timestamp > duration_seconds:
+            errors.append(f"facial timestamp outside media: {timestamp}")
+
+    for modality_name in ('audio_features', 'transcripts', 'gestures'):
+        modality = result.get(modality_name, {})
+        if modality_name == 'audio_features':
+            intervals = modality.get('windows', []) if isinstance(modality, dict) else []
+        elif modality_name == 'transcripts':
+            intervals = modality.get('segments', []) if isinstance(modality, dict) else []
+        else:
+            intervals = modality.get('events', []) if isinstance(modality, dict) else []
+        for interval in intervals:
+            start = float(interval.get('start_seconds', interval.get('timestamp_seconds', -1)))
+            end = float(interval.get('end_seconds', interval.get('timestamp_seconds', -1)))
+            tolerance = 0.10
+            if start < -tolerance or end < start or end > duration_seconds + tolerance:
+                errors.append(f"{modality_name} interval outside media: {start}-{end}")
+    return errors
 
 
 def build_alignment_reference(frame_times: List[float]) -> Dict[str, List[float]]:
