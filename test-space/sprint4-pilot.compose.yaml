@@ -1,0 +1,20 @@
+# Use a separate Compose project and volumes for this failure-injection pilot.
+services:
+  backend:
+    ports: !reset []
+    environment:
+      LLM_SUMMARY_ENDPOINT: ""
+      LLM_SUMMARY_MODEL: ""
+      LLM_SUMMARY_API_KEY: ""
+  frontend:
+    ports: !reset []
+  ml-worker:
+    environment:
+      # The installed pose bundle is valid media-model data but cannot initialize
+      # a Face Landmarker. The remaining analyzers use their ordinary models.
+      MEDIAPIPE_FACE_MODEL: /opt/mediapipe/pose_landmarker_lite.task
+  e2e:
+    environment:
+      E2E_SPRINT4_PILOT: "1"
+      E2E_ARTIFACT_DIR: /artifacts/sprint4-pilot
+    command: ["npx", "playwright", "test", "--config=tests/e2e/playwright.config.ts", "sprint4-pilot.spec.ts"]
