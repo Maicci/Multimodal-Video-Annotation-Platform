@@ -4,12 +4,14 @@ import AnnotatorHomePage from "./pages/AnnotatorHomePage";
 import LoginPage from "./pages/LoginPage";
 import VideoViewer from "./features/videos/VideoViewer";
 import ReviewPage from "./pages/ReviewPage";
+import ResearchReports from "./features/reporting/ResearchReports";
 
 const API_URL = import.meta.env.VITE_API_URL || "";
 
 function App() {
   const [annotationDirty, setAnnotationDirty] = useState(false);
   const [showReviews, setShowReviews] = useState(false);
+  const [showResearch, setShowResearch] = useState(false);
   const [videoId, setVideoId] = useState<string | null>(null);
   const [token, setToken] = useState(() => localStorage.getItem("access_token"));
   const [role, setRole] = useState<string | null>(null);
@@ -49,6 +51,7 @@ function App() {
     setRole(null);
     setVideoId(null);
     setShowReviews(false);
+    setShowResearch(false);
   };
 
   if (checkingToken) return <main><p>Checking sign-in…</p></main>;
@@ -58,8 +61,13 @@ function App() {
     setToken(newToken);
   }} />;
 
+  if (showResearch && (role === "reviewer" || role === "administrator")) {
+    return <ResearchReports token={token} onBack={() => setShowResearch(false)} onSignOut={signOut} />;
+  }
+
   if (role === "reviewer" || (role === "administrator" && showReviews)) {
-    return <ReviewPage onSignOut={signOut} onBack={role === "administrator" ? () => setShowReviews(false) : undefined} />;
+    return <ReviewPage onSignOut={signOut} onResearch={() => setShowResearch(true)}
+      onBack={role === "administrator" ? () => setShowReviews(false) : undefined} />;
   }
 
   if (videoId) {
@@ -78,7 +86,8 @@ function App() {
     );
   }
   if (role === "administrator") {
-    return <AdminPage onView={setVideoId} onSignOut={signOut} canManageProcessing onReview={() => setShowReviews(true)} />;
+    return <AdminPage onView={setVideoId} onSignOut={signOut} canManageProcessing
+      onReview={() => setShowReviews(true)} onResearch={() => setShowResearch(true)} />;
   }
   return <main><p>Your account needs an active role to open a dashboard.</p><button onClick={signOut}>Sign out</button></main>;
 }

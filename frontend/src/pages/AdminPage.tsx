@@ -23,11 +23,13 @@ function AdminPage({
   onSignOut,
   canManageProcessing,
   onReview,
+  onResearch,
 }: {
   onView: (id: string) => void;
   onSignOut: () => void;
   canManageProcessing: boolean;
   onReview: () => void;
+  onResearch: () => void;
 }) {
   const [videos, setVideos] = useState<VideoItem[]>([]);
   const [listError, setListError] = useState("");
@@ -261,6 +263,7 @@ function AdminPage({
 
         <nav className="admin-nav">
           <button type="button" onClick={onReview}>Annotation reviews</button>
+          <button type="button" onClick={onResearch}>Research reports</button>
           <button
             type="button"
             className={showProgress ? "" : "active"}

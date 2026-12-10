@@ -143,7 +143,9 @@ function SubmittedWork({ id, peers, onBack }: { id: string; peers: Item[]; onBac
   </section>;
 }
 
-export default function ReviewPage({ onSignOut, onBack }: { onSignOut: () => void; onBack?: () => void }) {
+export default function ReviewPage({ onSignOut, onBack, onResearch }: {
+  onSignOut: () => void; onBack?: () => void; onResearch: () => void;
+}) {
   const [items, setItems] = useState<Item[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -212,7 +214,11 @@ async function exportAnnotation(
 }
 
   return <main className="review-page">
-    <nav aria-label="Reviewer navigation">{onBack && <button type="button" onClick={onBack}>Back to administration</button>}<button type="button" onClick={onSignOut}>Sign out</button></nav>
+    <nav aria-label="Reviewer navigation">
+      {onBack && <button type="button" onClick={onBack}>Back to administration</button>}
+      {!selected && <button type="button" onClick={onResearch}>Research reports</button>}
+      <button type="button" onClick={onSignOut}>Sign out</button>
+    </nav>
     {selected ? <SubmittedWork key={selected} id={selected}
       peers={items.filter((item) => item.id !== selected && item.video_id === selectedVideo)}
       onBack={() => setSelected(null)} /> : <>

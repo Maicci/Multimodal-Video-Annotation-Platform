@@ -4,10 +4,12 @@ import io
 import json
 from pathlib import Path
 from unittest.mock import Mock
+from uuid import uuid4
 
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.types.json import Jsonb
 
 from app.core.config import Settings
 from app.db.database import Database
@@ -345,8 +347,9 @@ def test_agreement_excludes_individual_videos_and_cross_round_pairs(workflow, pr
         assert [row["video_id"] for row in collection.json()["videos"]] == [video_id]
 
 
-def download_export(client, headers, export_schema, *, revision=None):
-    params = {} if revision is None else {"revision": revision}
+def download_export(client, headers, export_schema, *, revision=None, **params):
+    if revision is not None:
+        params["revision"] = revision
     response = client.get("/api/exports/json", headers=headers, params=params)
     assert response.status_code == 200, response.text
     assert "attachment" in response.headers["content-disposition"]
@@ -476,3 +479,105 @@ def test_reviewer_bulk_exports_follow_submissions_and_hide_private_drafts(workfl
     assert (contributor["annotation_round"], contributor["submission_version"]) == (1, 3)
     assert contributor["video_summaries"] == [{"summary": "Unsubmitted summary", "version": 2}]
     assert (rows[0]["submission_version"], rows[0]["audio_description"]) == ("3", "Unsubmitted audio description")
+
+
+def test_bulk_filters_select_matching_videos_contributors_and_automatic_results(workflow, export_schema):
+    client, admin, users, shared_base, settings = workflow
+    shared, _ = assign_agreement_pair(workflow)
+    author, peer = users["annotator"], users["other"]
+    reviewer = users["reviewer"]["headers"]
+    assert client.post(f"{shared_base}/annotation-session/submit", headers=author["headers"],
+                       json={"expected_version": 0}).status_code == 200
+    upload = client.post("/api/videos/upload", headers=admin,
+                         files={"upload": ("individual.mp4", b"second video", "video/mp4")})
+    assert upload.status_code == 201
+    individual = upload.json()["id"]
+    assert client.post("/api/assignments", headers=admin, json={
+        "video_id": individual, "annotator_id": peer["id"],
+    }).status_code == 200
+    save_work(client, f"/api/videos/{individual}", peer["headers"])
+
+    # Distinct automatic outputs verify that a filter narrows machine data alongside human rows.
+    with Database(settings.database_url).connect() as connection:
+        for video_id in (shared, individual):
+            connection.execute("""
+                INSERT INTO processing_jobs (id, video_id, status, model, job_type, result)
+                VALUES (%s, %s, 'COMPLETED', 'test-model', 'transcription', %s)
+            """, (uuid4(), video_id, Jsonb({"segments": [{"text": video_id}]})))
+
+    cases = [
+        ({"video_id": individual}, {(individual, peer["id"])}),
+        ({"protocol_group": "shared"}, {(shared, author["id"]), (shared, peer["id"])}),
+        ({"annotator_id": author["id"]}, {(shared, author["id"])}),
+        ({"status": "in_progress"}, {(shared, peer["id"]), (individual, peer["id"])}),
+        ({"video_id": shared, "annotator_id": peer["id"], "protocol_group": "shared",
+          "status": "in_progress"}, {(shared, peer["id"])}),
+        ({"video_id": individual, "annotator_id": author["id"]}, set()),
+    ]
+    for filters, expected in cases:
+        payload, rows = download_export(client, admin, export_schema, **filters)
+        assert {(r["video_id"], r["annotator_id"]) for r in rows} == expected
+        assert {(v["id"], a["annotator_id"]) for v in payload["videos"]
+                for a in v["human_annotations"]} == expected
+        assert {v["id"] for v in payload["videos"]} == {v for v, _ in expected}
+        for video in payload["videos"]:
+            assert video["automatic_outputs"] == {"segments": [{"text": video["id"]}]}
+
+    options_url = "/api/exports/options"
+    admin_options = client.get(options_url, headers=admin)
+    reviewer_options = client.get(options_url, headers=reviewer)
+    assert admin_options.status_code == reviewer_options.status_code == 200
+    assert {row["id"] for row in admin_options.json()["annotators"]} >= {author["id"], peer["id"]}
+    assert reviewer_options.json()["annotators"] == [{"id": author["id"], "name": "annotator"}]
+    for endpoint in ("options", "json", "csv", "agreement"):
+        assert client.get(f"/api/exports/{endpoint}").status_code == 401
+        assert client.get(f"/api/exports/{endpoint}", headers=peer["headers"]).status_code == 403
+    for filters in ({"annotator_id": peer["id"]}, {"status": "in_progress"}):
+        payload, rows = download_export(client, reviewer, export_schema, **filters)
+        assert payload["videos"] == rows == []
+
+    # A missing ML artifact on the individual video must not break downloads of the shared video.
+    with Database(settings.database_url).connect() as connection:
+        connection.execute("""
+            INSERT INTO processing_jobs (id, video_id, status, model, job_type, result)
+            VALUES (%s, %s, 'FAILED', 'test-model', 'multimodal', %s)
+        """, (uuid4(), individual, Jsonb({"processing": {"partial": True}})))
+    assert client.get("/api/exports/json", headers=admin, params={"video_id": shared}).status_code == 200
+    assert client.get("/api/exports/json", headers=admin, params={"video_id": individual}).status_code == 503
+
+
+def test_agreement_filters_retain_only_pairs_matching_both_contributors(workflow):
+    client, _, users, base, _ = workflow
+    video_id, authors = assign_agreement_pair(workflow)
+    reviewer = users["reviewer"]["headers"]
+    for author in authors:
+        assert client.post(f"{base}/annotation-session/submit", headers=author["headers"],
+                           json={"expected_version": 0}).status_code == 200
+    reviews = client.get("/api/reviews", headers=reviewer).json()
+    accepted = next(row for row in reviews if row["author_id"] == authors[0]["id"])
+    assert client.post(f"/api/reviews/{accepted['id']}/approve", headers=reviewer,
+                       json={"expected_version": 1}).status_code == 200
+    url = "/api/exports/agreement"
+    shared = client.get(url, headers=reviewer, params={"video_id": video_id, "protocol_group": "shared"})
+    assert shared.status_code == 200
+    report, = shared.json()["videos"]
+    assert len(report["comparisons"]) == len(shared.json()["pair_summaries"]) == 1
+    for filters in ({"status": "approved"}, {"annotator_id": authors[0]["id"]}):
+        filtered = client.get(url, headers=reviewer, params=filters)
+        assert filtered.status_code == 200
+        report, = filtered.json()["videos"]
+        assert report["comparisons"] == filtered.json()["pair_summaries"] == []
+        assert [row["annotator_id"] for row in report["contributors"]] == [authors[0]["id"]]
+    for filters in ({"annotator_id": authors[0]["id"], "status": "submitted"}, {"protocol_group": "individual"}):
+        excluded = client.get(url, headers=reviewer, params=filters)
+        assert excluded.status_code == 200
+        assert excluded.json()["videos"] == excluded.json()["pair_summaries"] == []
+
+
+def test_invalid_research_filters_are_rejected(workflow):
+    client, admin, _, _, _ = workflow
+    for endpoint in ("json", "csv", "agreement"):
+        for name, value in (("video_id", "not-a-uuid"), ("annotator_id", "not-a-uuid"),
+                            ("protocol_group", "unassigned"), ("status", "reviewed")):
+            response = client.get(f"/api/exports/{endpoint}", headers=admin, params={name: value})
+            assert response.status_code == 422, (endpoint, name, response.text)

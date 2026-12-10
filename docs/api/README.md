@@ -79,3 +79,17 @@ A returned assignment contributes its submitted snapshot until the author resubm
   with equal video weights. At two or more videos, resample videos with replacement
   1,000 times using seed 42 and report the 2.5th and 97.5th nearest-rank percentiles.
   The interval is null for one video and can be unstable for a small shared set.
+
+## Dashboard filters
+
+The research dashboard downloads submitted CSV/JSON and displays agreement using
+the same video ID, annotator ID, protocol group and current assignment status.
+Agreements require two submitted annotators from the same round in the shared
+set. Selecting a single annotator still returns their eligible records for download.
+The filter query parameters are `video_id`, `annotator_id`, `protocol_group` and
+`status`. Use `GET /api/exports/options` for video and annotator choices.
+
+Administrators can choose a study set on upload (multipart field `protocol_group`,
+default `individual`) or change an existing video's set in the video list.
+`PATCH /api/videos/{video_id}/protocol-group` accepts a JSON `protocol_group`
+of `shared` or `individual`. Changing the set affects subsequent reports.

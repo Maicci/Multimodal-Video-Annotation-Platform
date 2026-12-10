@@ -6,11 +6,12 @@ const MAX_FILE_SIZE = 500 * 1024 * 1024;
 
 type Props = { onUploaded: () => void };
 
-function sendUpload(file: File, title: string, token: string, onProgress: (percent: number) => void): Promise<string> {
+function sendUpload(file: File, title: string, group: string, token: string, onProgress: (percent: number) => void): Promise<string> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     const formData = new FormData();
     formData.append("upload", file);
+    formData.append("protocol_group", group);
     if (title.trim()) formData.append("title", title.trim());
 
     request.upload.onprogress = (event) => {
@@ -48,6 +49,7 @@ function VideoUpload({ onUploaded }: Props) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
+  const [group, setGroup] = useState("individual");
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const [isUploading, setIsUploading] = useState(false);
@@ -89,10 +91,11 @@ function VideoUpload({ onUploaded }: Props) {
     }
 
     try {
-      const filename = await sendUpload(file, title, token, setUploadPercent);
+      const filename = await sendUpload(file, title, group, token, setUploadPercent);
       setSuccessMessage(`Video "${filename}" uploaded successfully.`);
       setFile(null);
       setTitle("");
+      setGroup("individual");
       if (fileInput.current) fileInput.current.value = "";
       onUploaded();
     } catch (cause) {
@@ -126,6 +129,12 @@ function VideoUpload({ onUploaded }: Props) {
           onChange={(e) => setTitle(e.target.value)}
           disabled={isUploading}
         />
+      </label>
+      <label>Study set
+        <select value={group} onChange={(event) => setGroup(event.target.value)} disabled={isUploading}>
+          <option value="individual">Individual</option>
+          <option value="shared">Shared</option>
+        </select>
       </label>
       <div>
         <p>Selected file: {file.name}</p>

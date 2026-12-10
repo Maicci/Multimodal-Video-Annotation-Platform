@@ -6,6 +6,7 @@ export type VideoItem = {
   id: string;
   title: string;
   filename: string;
+  protocol_group: "shared" | "individual";
   size_bytes: number;
   status: string;
   uploaded_at: string;
@@ -83,6 +84,35 @@ function AnalysisCell({ video, onRefresh, onTranscript }: {
   );
 }
 
+function StudySet({ video, onRefresh }: { video: VideoItem; onRefresh: Props["onRefresh"] }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  async function change(group: string) {
+    setSaving(true);
+    setError("");
+    try {
+      const response = await fetch(`${import.meta.env.VITE_API_URL || ""}/api/videos/${video.id}/protocol-group`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${localStorage.getItem("access_token")}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ protocol_group: group }),
+      });
+      if (!response.ok) throw new Error(`Could not update study set (${response.status}).`);
+      await onRefresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not update study set.");
+    } finally {
+      setSaving(false);
+    }
+  }
+  return <>
+    <select aria-label={`Study set for ${video.filename}`} value={video.protocol_group}
+      disabled={saving} onChange={(e) => void change(e.target.value)}>
+      <option value="individual">Individual</option><option value="shared">Shared</option>
+    </select>
+    {error && <span role="alert">{error}</span>}
+  </>;
+}
+
 function VideoList({ videos, onDelete, onView, onAssign, canManageProcessing, onRefresh }: Props) {
   const [transcriptVideo, setTranscriptVideo] = useState<VideoItem | null>(null);
   return (
@@ -97,6 +127,7 @@ function VideoList({ videos, onDelete, onView, onAssign, canManageProcessing, on
               <th>Size</th>
               <th>Video status</th>
               <th>Uploaded</th>
+              {canManageProcessing && <th>Study set</th>}
               {canManageProcessing && <th id="automatic-analysis" scope="col">Automatic analysis</th>}
               <th>Actions</th>
             </tr>
@@ -104,7 +135,7 @@ function VideoList({ videos, onDelete, onView, onAssign, canManageProcessing, on
           <tbody>
             {videos.length === 0 && (
               <tr>
-                <td colSpan={canManageProcessing ? 6 : 5}>No videos uploaded yet.</td>
+                <td colSpan={canManageProcessing ? 7 : 5}>No videos uploaded yet.</td>
               </tr>
             )}
 
@@ -124,6 +155,7 @@ function VideoList({ videos, onDelete, onView, onAssign, canManageProcessing, on
                   {v.processing_error && <p>{v.processing_error}</p>}
                 </td>
                 <td>{new Date(v.uploaded_at).toLocaleString()}</td>
+                {canManageProcessing && <td><StudySet video={v} onRefresh={onRefresh} /></td>}
                 {canManageProcessing && (
                   <AnalysisCell video={v} onRefresh={onRefresh} onTranscript={() => setTranscriptVideo(v)} />
                 )}

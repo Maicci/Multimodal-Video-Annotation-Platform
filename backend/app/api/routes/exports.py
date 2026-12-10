@@ -12,7 +12,10 @@ from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
 from app.api.dependencies import Connection, CurrentUser
-from app.repositories.export_repository import ExportRevision, agreement_rows, annotation_export_rows
+from app.repositories.export_repository import (
+    ExportFilters, ExportRevision, agreement_rows, annotation_export_rows,
+    export_options, export_processing_rows, export_videos,
+)
 from app.services.agreement_report import video_agreement_reports
 from app.services.agreement_summary import summarize_pairs
 from app.services.export_service import build_csv, build_json_export, write_json_export
@@ -38,32 +41,23 @@ def select_export_revision(user: CurrentUser, revision: ExportRevision | None = 
 
 
 SelectedRevision = Annotated[ExportRevision, Depends(select_export_revision)]
+SelectedFilters = Annotated[ExportFilters, Depends(ExportFilters)]
 
 
 @router.get("/api/exports/csv")
-def export_csv(connection: Connection, revision: SelectedRevision):
-    rows = annotation_export_rows(connection, revision)
+def export_csv(connection: Connection, revision: SelectedRevision, filters: SelectedFilters):
+    rows = annotation_export_rows(connection, revision, filters)
     return PlainTextResponse(build_csv(rows), media_type="text/csv", headers={
         "Content-Disposition": "attachment; filename=annotations.csv",
     })
 
 
 @router.get("/api/exports/json")
-def export_json(connection: Connection, revision: SelectedRevision):
-    videos = connection.execute("""
-        SELECT id, original_filename AS source_filename, duration_seconds,
-               frame_count, is_vfr, protocol_group
-        FROM videos ORDER BY upload_time
-    """).fetchall()
-    humans = annotation_export_rows(connection, revision)
-    processing = connection.execute("""
-        SELECT DISTINCT ON (j.video_id, j.job_type) j.id, j.video_id, j.job_type, j.result, v.storage_path
-        FROM processing_jobs j JOIN videos v ON v.id = j.video_id
-        WHERE j.result IS NOT NULL AND (
-            j.status = 'COMPLETED' OR (j.job_type = 'multimodal' AND j.status = 'FAILED')
-        )
-        ORDER BY j.video_id, j.job_type, j.created_at DESC, j.id DESC
-    """).fetchall()
+def export_json(connection: Connection, revision: SelectedRevision, filters: SelectedFilters):
+    humans = annotation_export_rows(connection, revision, filters)
+    eligible = list({row["video_id"] for row in humans}) if filters.requires_contributor else None
+    videos = export_videos(connection, filters, eligible)
+    processing = export_processing_rows(connection, [video["id"] for video in videos])
     payload = build_json_export(videos, humans, processing)
     payload["revision"] = revision
     headers = {"Content-Disposition": "attachment; filename=annotations.json"}
@@ -91,10 +85,16 @@ def export_json(connection: Connection, revision: SelectedRevision):
                              headers=headers, background=BackgroundTask(output.close))
 
 
-@router.get("/api/exports/agreement")
-def shared_agreement_report(connection: Connection, user: CurrentUser):
+@router.get("/api/exports/options")
+def filter_options(connection: Connection, user: CurrentUser):
     require_export_role(user)
-    videos = video_agreement_reports(agreement_rows(connection))
+    return export_options(connection, submitted_only=user["role"] == "reviewer")
+
+
+@router.get("/api/exports/agreement")
+def shared_agreement_report(connection: Connection, user: CurrentUser, filters: SelectedFilters):
+    require_export_role(user)
+    videos = video_agreement_reports(agreement_rows(connection, filters))
     return {
         "revision": "submitted",
         "protocol_group": "shared",
@@ -106,7 +106,7 @@ def shared_agreement_report(connection: Connection, user: CurrentUser):
 @router.get("/api/exports/agreement/{video_id}")
 def agreement_report(video_id: UUID, connection: Connection, user: CurrentUser):
     require_export_role(user)
-    reports = video_agreement_reports(agreement_rows(connection, video_id))
+    reports = video_agreement_reports(agreement_rows(connection, ExportFilters(video_id=video_id), shared_only=False))
     if not reports:
         raise HTTPException(404, "Video not found")
     return reports[0]
