@@ -77,7 +77,7 @@ def test_pose_gesture_derivation_normalizes_landmark_events():
 
 
 def test_facial_expression_stage_is_explicit_when_model_is_missing(monkeypatch):
-    import app.services.multimodal_processing as module
+    import processing.multimodal_processing as module
 
     monkeypatch.setattr(module, 'FACIAL_EXPRESSION_MODEL_PATH', module.Path('/missing/face_landmarker.task'))
     result = MultimodalProcessingPipeline._run_facial_expressions(module.Path('video.mp4'))

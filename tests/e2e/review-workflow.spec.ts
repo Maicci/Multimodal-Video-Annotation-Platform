@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { deleteTestVideo } from './delete-test-video';
 
 test('annotator submits, reviewer returns, annotator resubmits, reviewer approves', async ({ page, request, browser }, testInfo) => {
   const directory = mkdtempSync(join(tmpdir(), 'review-e2e-'));
@@ -184,7 +185,7 @@ test('annotator submits, reviewer returns, annotator resubmits, reviewer approve
   } finally {
     await reviewerContext.close();
     try {
-      if (adminHeaders && videoId) expect((await request.delete(`/api/videos/${videoId}`, { headers: adminHeaders })).status()).toBe(204);
+      if (adminHeaders && videoId) await deleteTestVideo(request, videoId, adminHeaders);
       if (adminHeaders) for (const userId of users) expect((await request.delete(`/api/users/${userId}`, { headers: adminHeaders })).status()).toBe(204);
     } finally { rmSync(directory, { recursive: true, force: true }); }
   }

@@ -199,4 +199,27 @@ class Database:
                     finished_at TIMESTAMPTZ
                 )
             """)
-            connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_active_transcription ON processing_jobs(video_id) WHERE status IN ('QUEUED', 'RUNNING')")
+            # Rows created by earlier releases used the model name to identify
+            # summary jobs. Preserve those results and their original job IDs.
+            connection.execute("""
+                ALTER TABLE processing_jobs ADD COLUMN IF NOT EXISTS job_type TEXT
+                    NOT NULL DEFAULT 'transcription'
+                    CHECK (job_type IN ('transcription', 'automatic_summary', 'multimodal'))
+            """)
+            connection.execute("""
+                UPDATE processing_jobs SET job_type = 'automatic_summary'
+                WHERE job_type = 'transcription' AND model = 'automatic-summary'
+            """)
+            connection.execute("DROP INDEX IF EXISTS one_active_transcription")
+            # Full analysis includes Whisper. Even concurrent API requests may
+            # only start one job that transcribes the same video at a time.
+            connection.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS one_active_speech_job
+                ON processing_jobs(video_id) WHERE status IN ('QUEUED', 'RUNNING')
+                AND job_type IN ('transcription', 'multimodal')
+            """)
+            connection.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS one_active_summary
+                ON processing_jobs(video_id) WHERE status IN ('QUEUED', 'RUNNING')
+                AND job_type = 'automatic_summary'
+            """)

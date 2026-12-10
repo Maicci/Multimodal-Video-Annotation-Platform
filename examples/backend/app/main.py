@@ -14,7 +14,7 @@ from app.services.multimodal_processing import ProcessingJobManager
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR.parent / 'frontend' / 'src' / 'assets'
-TEMPLATE_DIR = BASE_DIR / 'app' / 'templates'
+TEMPLATE_DIR = Path(__file__).resolve().parent / 'templates'
 UPLOAD_DIR = BASE_DIR.parent.parent / 'data' / 'uploads'
 MAX_UPLOAD_BYTES = 1024 ** 3
 ALLOWED_VIDEO_SUFFIXES = {'.mp4', '.mov', '.mkv', '.webm'}

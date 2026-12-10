@@ -1,8 +1,34 @@
-# Processing prototype
+# Multimodal processing
 
+## Main app
 
+```mermaid
+flowchart LR
+    Upload[Administrator uploads video] --> Prepare[API prepares media]
+    Prepare -->|One transaction| Ready[Video ready and ML job queued]
+    Ready --> Player[Player and annotation tools]
+    Ready --> Worker[CPU analysis worker]
+    Worker --> Transcript[Admin status and transcript]
+    Worker --> Results[Per-video artifacts for JSON export]
+```
 
-## Install and run
+The normal Compose stack runs one CPU analysis worker alongside the API, frontend and PostgreSQL. Upload an MP4 or MOV in the administrator's video list. The API prepares the display-frame timeline, thumbnails and playback waveform. When these succeed, one transaction marks the video ready and queues a `multimodal` job. Playback and annotation can begin at that point. A rejected upload or failed media preparation creates no analysis job.
+
+The worker claims the oldest queued video, reads its stored timeline and runs MediaPipe pose and face tracking, gesture rules, openSMILE audio features, a waveform extractor and faster-whisper. Point events identify displayed frames. Interval end frames are exclusive, so an interval can end at the frame count. A video without audio still has visual analysis and records the audio stages as skipped.
+
+The administrator can see analysis progress, open a completed transcript and retry failed analysis. An older prepared upload can be queued using **Run analysis**. The API keeps earlier jobs and usable transcripts, including a transcript that succeeded when another stage failed. Human annotations and summaries stay independent. The administrator's JSON export includes automatic results in `automatic_outputs`. Annotation CSV contains human-authored rows. See the [API guide](api/README.md) for job and export endpoints.
+
+### Storage and recovery
+
+PostgreSQL stores job status, timing, stage outcomes and the transcript. The shared video volume stores the full result in `analysis/<video-id>/<job-id>/processing.json` and the extracted `waveform.json` when audio is available. The worker publishes files before committing the terminal job state. Deleting a video also removes its job records and analysis directory. Queued automatic analysis can be cancelled by deleting the video. A running job must finish before deletion.
+
+One worker owns the queue through a PostgreSQL session lock. After the worker stops, its successor requeues interrupted runs and recovers them using the same job ID. Restarting the API preserves pending analysis. Each attempt has a one-hour deadline by default, configurable through the worker's `ML_JOB_TIMEOUT_SECONDS` environment variable. Review failed or skipped stages in the JSON export. The first worker build downloads the versioned MediaPipe models with SHA-256 checksums. The first audio analysis downloads the configured Whisper model (`tiny` by default) into the shared model-cache volume.
+
+Set `WHISPER_MODEL` before starting Compose to choose a different faster-whisper model. The API records the selection when it queues each job, so a restart uses the model originally requested for that run.
+
+## Standalone example
+
+The separate service in `examples/` also uses the extractor. The following commands and in-memory queue description apply to that example.
 
 Install the optional backend set with `python -m pip install -r requirements-ml.txt`. Install FFmpeg and FFprobe separately. Download the [MediaPipe Pose Landmarker Lite task model](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task) to `models/pose_landmarker_lite.task`, or set `MEDIAPIPE_POSE_MODEL` to its path. Faster-whisper uses `tiny.en` on CPU with int8 by default; set `WHISPER_MODEL` to choose another model. The first Whisper run downloads its model.
 

@@ -42,7 +42,7 @@ export default function TranscriptViewer({ video, jobId, onClose }: Props) {
   useEffect(() => {
     const controller = new AbortController();
     const headers = { Authorization: `Bearer ${localStorage.getItem("access_token")}` };
-    fetch(`${API_URL}/api/processing/jobs/${jobId}`, { headers, signal: controller.signal })
+    fetch(`${API_URL}/api/processing/jobs/${jobId}/transcript`, { headers, signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error(response.status === 403
           ? "Only administrators can view automatic transcripts."

@@ -1,6 +1,6 @@
 // Main administrator page.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../api/errorMessage";
 import VideoUpload from "../features/videos/VideoUpload";
 import VideoList, { type VideoItem } from "../features/videos/VideoList";
@@ -31,6 +31,7 @@ function AdminPage({
 }) {
   const [videos, setVideos] = useState<VideoItem[]>([]);
   const [listError, setListError] = useState("");
+  const listRequest = useRef<AbortController | null>(null);
 
   const [showPendingUsers, setShowPendingUsers] = useState(false);
   const [showProgress, setShowProgress] = useState(false);
@@ -53,8 +54,12 @@ function AdminPage({
       return;
     }
 
+    listRequest.current?.abort();
+    const controller = new AbortController();
+    listRequest.current = controller;
     try {
       const res = await fetch(`${API_URL}/api/videos`, {
+        signal: controller.signal,
         headers: {
           Authorization: `Bearer ${token}`,
         },
@@ -78,6 +83,7 @@ function AdminPage({
       setVideos(data as VideoItem[]);
       setListError("");
     } catch (err) {
+      if (controller.signal.aborted) return;
       console.error("Video list request failed:", err);
 
       setListError(
@@ -85,15 +91,22 @@ function AdminPage({
           ? err.message
           : "Could not load the video list."
       );
+    } finally {
+      if (listRequest.current === controller) listRequest.current = null;
     }
   }, [onSignOut]);
 
   useEffect(() => {
     loadVideos();
 
-    const interval = window.setInterval(loadVideos, 3000);
+    const interval = window.setInterval(() => {
+      if (!listRequest.current) void loadVideos();
+    }, 3000);
 
-    return () => window.clearInterval(interval);
+    return () => {
+      window.clearInterval(interval);
+      listRequest.current?.abort();
+    };
   }, [loadVideos]);
 
   useEffect(() => {
@@ -311,6 +324,7 @@ function AdminPage({
             onDelete={deleteVideo}
             onView={onView}
             onAssign={setAssignVideoId}
+            onRefresh={loadVideos}
           />
         </section>
         </>}

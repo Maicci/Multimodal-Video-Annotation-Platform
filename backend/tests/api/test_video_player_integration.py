@@ -11,6 +11,9 @@ from fastapi.testclient import TestClient
 
 from app.core.config import Settings
 from app.main import create_app
+from app.repositories.video_repository import complete_video_processing
+from app.services.transcription import recover_interrupted_jobs
+from app.services.video_storage import analysis_directory
 
 
 @pytest.fixture
@@ -63,7 +66,25 @@ def test_upload_processing_playback_and_cleanup(client: TestClient, sample_video
     # TestClient waits for FastAPI background tasks before returning.
     listed = client.get("/api/videos", headers=headers)
     assert listed.status_code == 200, listed.text
-    assert listed.json()[0]["status"] == "COMPLETED"
+    video = listed.json()[0]
+    assert video["status"] == "COMPLETED"
+    assert video["analysis_status"] == "QUEUED"
+    job_id = video["analysis_job_id"]
+    database = client.app.state.database
+    with database.connect() as connection:
+        complete_video_processing(connection, video_id)
+    recover_interrupted_jobs(database)
+    with database.connect() as connection:
+        jobs = connection.execute(
+            "SELECT id, job_type, status FROM processing_jobs WHERE video_id = %s", (video_id,)
+        ).fetchall()
+        assert [(str(row["id"]), row["job_type"], row["status"]) for row in jobs] == [
+            (job_id, "multimodal", "QUEUED")
+        ]
+        source = connection.execute("SELECT storage_path FROM videos WHERE id = %s", (video_id,)).fetchone()
+    run_directory = analysis_directory(source["storage_path"], video_id, job_id)
+    run_directory.mkdir(parents=True)
+    (run_directory / "processing.json").write_text("{}")
 
     client.headers.update(headers)
     stream = client.get(f"{base}/stream")
@@ -95,6 +116,9 @@ def test_upload_processing_playback_and_cleanup(client: TestClient, sample_video
 
     deleted = client.delete(base, headers=headers)
     assert deleted.status_code == 204, deleted.text
+    assert not run_directory.parent.exists()
+    with database.connect() as connection:
+        assert not connection.execute("SELECT id FROM processing_jobs WHERE id = %s", (job_id,)).fetchone()
     assert client.get("/api/videos", headers=headers).json() == []
     assert client.get(f"{base}/stream").status_code == 404
 
@@ -140,6 +164,7 @@ def test_processing_failure_preserves_reason(client, sample_video, monkeypatch):
     video = client.get("/api/videos", headers=headers).json()[0]
     assert video["status"] == "FAILED"
     assert "Thumbnail generation failed" in video["processing_error"]
+    assert video["analysis_job_id"] is None
 
 
 def test_unreadable_video_is_rejected_and_removed(client):
