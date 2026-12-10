@@ -187,6 +187,11 @@ class MultimodalProcessingPipeline:
             for interval in result[modality].get(key, []):
                 start = interval['start_seconds']
                 end = interval['end_seconds']
+                if modality == 'audio_features' and end > timeline.end_time:
+                    rate = result[modality].get('sample_rate_hz')
+                    if rate and end - timeline.end_time <= 1 / rate and start < timeline.end_time:
+                        # The last resampled PCM sample may straddle the exact video EOF.
+                        end = interval['end_seconds'] = timeline.end_time
                 interval['start_frame'] = timeline.time_to_frame(start)
                 interval['end_frame'] = (int(bisect_left(timeline.timestamps, end))
                                          if end > start else interval['start_frame'])
@@ -262,9 +267,12 @@ class MultimodalProcessingPipeline:
         }
 
     def _extract_audio(self, destination: Path) -> None:
+        # The stored frame map uses source PTS. Keep that origin when padding
+        # or trimming PCM to sample zero, including files that start after zero.
+        source_clock = ['-copyts'] if self.timeline is not None else []
         subprocess.run(
             [
-                'ffmpeg', '-nostdin', '-v', 'error', '-y', '-i', str(self.source_path), '-map', '0:a:0',
+                'ffmpeg', '-nostdin', '-v', 'error', '-y', *source_clock, '-i', str(self.source_path), '-map', '0:a:0',
                 '-vn', '-ac', '1', '-af', 'aresample=16000:async=1:first_pts=0', '-ar', '16000',
                 *(['-t', str(self.timeline.end_time)] if self.timeline is not None else []),
                 '-c:a', 'pcm_s16le', str(destination),
@@ -426,26 +434,57 @@ class MultimodalProcessingPipeline:
     def _run_opensmile(audio_path: Path) -> Dict[str, Any]:
         import numpy as np
         import opensmile
-        import soundfile as sf
 
-        signal, sample_rate = sf.read(str(audio_path), dtype='float32', always_2d=True)
-        signal = signal.mean(axis=1) if signal.shape[1] > 1 else signal[:, 0]
-        extractor = opensmile.Smile(
-            feature_set=opensmile.FeatureSet.eGeMAPSv02,
-            feature_level=opensmile.FeatureLevel.Functionals,
-        )
-        features = extractor.process_signal(signal.astype(np.float32, copy=False), sample_rate)
-        values = {str(key): float(value) for key, value in features.iloc[0].items()}
-        if not all(math.isfinite(value) for value in values.values()):
-            raise ValueError('openSMILE returned non-finite features.')
-        return {
-            'provider': 'openSMILE',
-            'status': 'completed',
-            'feature_set': 'eGeMAPSv02',
-            'feature_level': 'functionals',
-            'sample_rate_hz': int(sample_rate),
-            'windows': [{'start_seconds': 0.0, 'end_seconds': len(signal) / sample_rate, 'values': values}],
-        }
+        with wave.open(str(audio_path), 'rb') as audio:
+            if audio.getnchannels() != 1 or audio.getsampwidth() != 2:
+                raise ValueError('Acoustic features require decoded mono 16-bit PCM.')
+            rate, total_samples = audio.getframerate(), audio.getnframes()
+            minimum = math.ceil(rate / 10)
+            batch_windows = 30
+            result = {
+                'provider': 'openSMILE', 'version': opensmile.__version__, 'status': 'completed',
+                'feature_set': 'eGeMAPSv02', 'feature_level': 'low_level_descriptors',
+                'aggregation': 'mean', 'window_seconds': 1.0, 'minimum_window_seconds': 0.1,
+                'batch_windows': batch_windows, 'sample_rate_hz': rate, 'windows': [],
+            }
+            if total_samples < minimum:
+                result.update(status='skipped', reason='Acoustic features require at least 100 ms of decoded audio.')
+                return result
+
+            extractor = opensmile.Smile(feature_set=opensmile.FeatureSet.eGeMAPSv02,
+                                        feature_level=opensmile.FeatureLevel.LowLevelDescriptors)
+            whole, tail = divmod(total_samples, rate)
+            # A sub-100 ms tail belongs to the preceding window; no fabricated samples are added.
+            count = whole + int(tail >= minimum)
+            for first in range(0, count, batch_windows):
+                last = min(first + batch_windows, count)
+                batch_end = total_samples if last == count else last * rate
+                # Read real context on either side so descriptor frames near batch seams
+                # have input on both sides. Only starts inside the requested windows contribute.
+                read_start = max(0, first * rate - minimum)
+                read_end = min(total_samples, batch_end + minimum)
+                audio.setpos(read_start)
+                pcm = np.frombuffer(audio.readframes(read_end - read_start), dtype='<i2')
+                if len(pcm) != read_end - read_start:
+                    raise ValueError('Decoded audio ended before its declared length.')
+                features = extractor.process_signal(pcm.astype(np.float32) / 32768, rate)
+                values = features.to_numpy()
+                if not np.isfinite(values).all():
+                    raise ValueError('openSMILE returned non-finite acoustic features.')
+                starts = [read_start + round(stamp.total_seconds() * rate)
+                          for stamp in features.index.get_level_values('start')]
+                for index in range(first, last):
+                    start = index * rate
+                    end = total_samples if index + 1 == count else (index + 1) * rate
+                    rows = values[bisect_left(starts, start):bisect_left(starts, end)]
+                    if not len(rows):
+                        raise ValueError('openSMILE returned no descriptors in an acoustic window.')
+                    means = rows.mean(axis=0, dtype=np.float64)
+                    result['windows'].append({
+                        'start_seconds': start / rate, 'end_seconds': end / rate,
+                        'values': dict(zip(features.columns, means.tolist(), strict=True)),
+                    })
+            return result
 
     def _run_whisper(self, audio_path: Path) -> Dict[str, Any]:
         from faster_whisper import WhisperModel

@@ -1,6 +1,13 @@
 import json
 import struct
+import sys
 import wave
+from datetime import timedelta
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import numpy as np
+import pytest
 
 from app.services.multimodal_processing import (
     MultimodalProcessingPipeline,
@@ -143,6 +150,8 @@ def test_partial_failure_is_reported_without_discarding_other_outputs(tmp_path, 
     assert result['processing']['stage_summary']['pose'] == 'failed'
     assert result['processing']['stage_summary']['facial_expressions'] == 'completed'
     assert result['processing']['errors']
+
+
 def test_modality_timeline_accepts_codec_rounding_tolerance():
     result = {
         'pose': {'frames': []},
@@ -153,3 +162,84 @@ def test_modality_timeline_accepts_codec_rounding_tolerance():
     }
 
     assert validate_modality_timeline(result, 19.431133) == []
+
+
+@pytest.fixture
+def descriptor_model(monkeypatch):
+    """Provide deterministic 10 ms descriptors without installing the ML model in unit CI."""
+    def process_signal(signal, rate):
+        samples = np.arange(0, len(signal), rate // 100)
+        starts = [timedelta(seconds=int(i) / rate) for i in samples]
+        return SimpleNamespace(
+            columns=['test_amplitude'], to_numpy=lambda: signal[samples, None],
+            index=SimpleNamespace(get_level_values=lambda key: starts),
+        )
+
+    model = Mock()
+    model.process_signal.side_effect = process_signal
+    package = SimpleNamespace(
+        __version__='test', Smile=Mock(return_value=model),
+        FeatureSet=SimpleNamespace(eGeMAPSv02='eGeMAPSv02'),
+        FeatureLevel=SimpleNamespace(LowLevelDescriptors='lld'),
+    )
+    monkeypatch.setitem(sys.modules, 'opensmile', package)
+    return model
+
+
+def write_acoustic_samples(path, samples):
+    with wave.open(str(path), 'wb') as audio:
+        audio.setparams((1, 2, 16000, 0, 'NONE', ''))
+        audio.writeframes(np.asarray(samples, dtype='<i2').tobytes())
+
+
+def test_nonoverlapping_acoustic_segments_retrieve_distinct_windows_on_vfr_timeline(tmp_path, descriptor_model):
+    from backend.app.services.frame_timing import FrameTimeline
+
+    source = tmp_path / 'three-levels.wav'
+    write_acoustic_samples(source, np.repeat([1024, 4096, 8192], [16000, 16000, 1600]))
+    audio = MultimodalProcessingPipeline._run_opensmile(source)
+    # A boundary inside a displayed frame must include that frame in both adjacent windows.
+    # Here the final PCM sample straddles the exact video EOF by less than one sample.
+    timeline = FrameTimeline(np.array([0, .6, .95, 1.4, 1.92, 2, 2.05]), duration=2.09999)
+    result = {'audio_features': audio, 'transcripts': {}, 'timeline_alignment': {}}
+    MultimodalProcessingPipeline._align_to_frames(result, timeline)
+    windows = audio['windows']
+    assert [w['values']['test_amplitude'] for w in windows] == [1/32, 1/8, 1/4]
+    assert [(w['start_seconds'], w['end_seconds']) for w in windows] == [(0, 1), (1, 2), (2, timeline.end_time)]
+    assert [(w['start_frame'], w['end_frame']) for w in windows] == [(0, 3), (2, 5), (5, 7)]
+    first_segment = [w for w in windows if w['start_frame'] < 1 and w['end_frame'] > 0]
+    last_segment = [w for w in windows if w['start_frame'] < 7 and w['end_frame'] > 6]
+    assert first_segment == [windows[0]]
+    assert last_segment == [windows[-1]]
+    assert descriptor_model.process_signal.call_count == 1
+
+
+def test_batched_windows_keep_short_tail_and_ignore_adjacent_context(tmp_path, descriptor_model):
+    source = tmp_path / 'batch-boundary.wav'
+    write_acoustic_samples(source, np.repeat([1024, 8192], [30 * 16000, 16800]))
+    audio = MultimodalProcessingPipeline._run_opensmile(source)
+    windows = audio['windows']
+    assert len(windows) == 31
+    assert windows[-2]['values'] == {'test_amplitude': 1/32}
+    assert windows[-1] == {'start_seconds': 30, 'end_seconds': 31.05, 'values': {'test_amplitude': 1/4}}
+    # One native extraction for many windows; the second batch does not reread the entire signal.
+    assert [len(call.args[0]) for call in descriptor_model.process_signal.call_args_list] == [481600, 18400]
+
+
+@pytest.mark.parametrize('sample_count', [0, 1, 1599])
+def test_acoustic_stream_too_short_is_an_explicit_skip(tmp_path, descriptor_model, sample_count):
+    source = tmp_path / 'short.wav'
+    write_acoustic_samples(source, np.zeros(sample_count))
+    audio = MultimodalProcessingPipeline._run_opensmile(source)
+    assert audio['status'] == 'skipped' and '100 ms' in audio['reason']
+    assert audio['windows'] == []
+    descriptor_model.process_signal.assert_not_called()
+
+
+def test_nonfinite_acoustic_values_report_failure(tmp_path, descriptor_model):
+    source = tmp_path / 'invalid.wav'
+    write_acoustic_samples(source, np.zeros(16000))
+    descriptor_model.process_signal.side_effect = None
+    descriptor_model.process_signal.return_value.to_numpy.return_value = np.array([[np.nan]])
+    with pytest.raises(ValueError, match='non-finite'):
+        MultimodalProcessingPipeline._run_opensmile(source)
