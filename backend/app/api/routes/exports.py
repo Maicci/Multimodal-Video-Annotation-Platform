@@ -11,11 +11,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
-from app.api.dependencies import Connection, CurrentUser, get_current_user
-from app.repositories.export_repository import ExportRevision, annotation_export_rows
+from app.api.dependencies import Connection, CurrentUser
+from app.repositories.export_repository import ExportRevision, agreement_rows, annotation_export_rows
+from app.services.agreement_report import video_agreement_reports
+from app.services.agreement_summary import summarize_pairs
 from app.services.export_service import build_csv, build_json_export, write_json_export
 from app.services.video_storage import analysis_directory
-from app.services.agreement_service import raw_percentage, cohens_kappa, temporal_overlap
 
 router = APIRouter(tags=["exports"])
 logger = logging.getLogger(__name__)
@@ -90,40 +91,22 @@ def export_json(connection: Connection, revision: SelectedRevision):
                              headers=headers, background=BackgroundTask(output.close))
 
 
-@router.get("/api/exports/agreement/{video_id}")
-def agreement_report(video_id: UUID, connection: Connection, user=Depends(get_current_user)):
+@router.get("/api/exports/agreement")
+def shared_agreement_report(connection: Connection, user: CurrentUser):
     require_export_role(user)
-    segments = connection.execute("""
-        SELECT s.author_id, s.id, s.start_time, s.end_time, s.description
-        FROM segments s
-        WHERE s.video_id = %s
-        ORDER BY s.author_id, s.start_time
-    """, (str(video_id),)).fetchall()
-    by_author: dict[str, list[dict]] = {}
-    for segment in segments:
-        by_author.setdefault(str(segment["author_id"]), []).append(segment)
+    videos = video_agreement_reports(agreement_rows(connection))
+    return {
+        "revision": "submitted",
+        "protocol_group": "shared",
+        "videos": videos,
+        "pair_summaries": summarize_pairs(videos),
+    }
 
-    authors = list(by_author)
-    comparisons = []
-    for index, left_id in enumerate(authors):
-        for right_id in authors[index + 1:]:
-            left = by_author[left_id]
-            right = by_author[right_id]
-            overlaps = []
-            paired_a = []
-            paired_b = []
-            for left_segment in left:
-                best = max((temporal_overlap(left_segment, right_segment) for right_segment in right), default=0.0)
-                overlaps.append(best)
-            for right_segment in right:
-                paired_a.append(right_segment["description"])
-                paired_b.append(right_segment["description"])
-            comparisons.append({
-                "annotator_a": left_id,
-                "annotator_b": right_id,
-                "segment_count_a": len(left),
-                "segment_count_b": len(right),
-                "mean_temporal_overlap": round(sum(overlaps) / len(overlaps), 6) if overlaps else 0.0,
-            })
 
-    return {"video_id": str(video_id), "comparisons": comparisons}
+@router.get("/api/exports/agreement/{video_id}")
+def agreement_report(video_id: UUID, connection: Connection, user: CurrentUser):
+    require_export_role(user)
+    reports = video_agreement_reports(agreement_rows(connection, video_id))
+    if not reports:
+        raise HTTPException(404, "Video not found")
+    return reports[0]

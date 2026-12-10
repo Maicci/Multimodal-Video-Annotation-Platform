@@ -24,7 +24,10 @@ def workflow(test_database_url, tmp_path, monkeypatch):
         Path(timeline_path).parent.mkdir(parents=True, exist_ok=True)
         np.save(timeline_path, np.arange(0, 3, 0.1))
         with Database(database_url).connect() as connection:
-            connection.execute("UPDATE videos SET processing_status = 'COMPLETED' WHERE id = %s", (video_id,))
+            connection.execute(
+                "UPDATE videos SET processing_status = 'COMPLETED', frame_count = 30, is_vfr = false WHERE id = %s",
+                (video_id,),
+            )
 
     monkeypatch.setattr("app.api.routes.videos.process_video", process)
     settings = Settings(database_url=test_database_url,
@@ -225,31 +228,121 @@ def test_annotator_cannot_export_annotations(workflow, format):
                       headers=author).status_code == 403
 
 
-def test_research_agreement_compares_two_annotators_on_the_same_video(workflow):
-    client, admin, users, base, _ = workflow
+def assign_agreement_pair(workflow, protocol_group="shared", peer_round=1):
+    client, admin, users, base, settings = workflow
     video_id = base.rsplit("/", 1)[1]
-    author, peer = users["annotator"], users["other"]
+    with Database(settings.database_url).connect() as connection:
+        connection.execute("UPDATE videos SET protocol_group = %s WHERE id = %s", (protocol_group, video_id))
     assigned = client.post("/api/assignments", headers=admin, json={
-        "video_id": video_id, "annotator_id": peer["id"],
+        "video_id": video_id, "annotator_id": users["other"]["id"], "annotation_round": peer_round,
     })
     assert assigned.status_code == 200
-    save_work(client, base, author["headers"])  # Covers 0.1 to 2.5 seconds.
-    segment = client.post(f"{base}/segments", headers=peer["headers"], json={
-        "title": "Speech", "start_time": 1.3, "end_time": 2.5,
-    })
-    assert segment.status_code == 201
+    authors = [users["annotator"], users["other"]]
+    for author in authors:
+        save_work(client, base, author["headers"])
+    return video_id, sorted(authors, key=lambda author: author["id"])
 
-    url = f"/api/exports/agreement/{video_id}"
-    assert client.get(url).status_code == 401
-    assert client.get(url, headers=author["headers"]).status_code == 403
-    response = client.get(url, headers=users["reviewer"]["headers"])
-    assert response.status_code == 200, response.text
+
+@pytest.mark.parametrize("extra_owner_index", [0, 1], ids=["first-author-extra", "second-author-extra"])
+def test_shared_agreement_is_reproducible_from_the_submitted_export(workflow, export_schema, extra_owner_index):
+    client, admin, users, base, _ = workflow
+    video_id, authors = assign_agreement_pair(workflow)
+    collection_url = "/api/exports/agreement"
+    video_url = f"{collection_url}/{video_id}"
+    reviewer = users["reviewer"]["headers"]
+    for url in (collection_url, video_url):
+        assert client.get(url).status_code == 401
+        assert client.get(url, headers=authors[0]["headers"]).status_code == 403
+
+    extra_owner = authors[extra_owner_index]
+    extra = client.post(f"{base}/segments", headers=extra_owner["headers"], json={
+        "title": "Unmatched ending", "start_time": 2.6, "end_time": 2.8,
+        "description": "Raised hand", "audio_description": "Applause",
+    })
+    assert extra.status_code == 201
+    for author in authors:
+        before = client.get(video_url, headers=reviewer)
+        assert before.status_code == 200
+        assert before.json()["comparisons"] == []
+        assert client.post(f"{base}/annotation-session/submit", headers=author["headers"],
+                           json={"expected_version": 0}).status_code == 200
+
+    queue = client.get("/api/reviews", headers=reviewer).json()
+    review_id = next(item["id"] for item in queue if item["author_id"] == extra_owner["id"])
+    assert client.post(f"/api/reviews/{review_id}/return", headers=reviewer,
+                       json={"expected_version": 1, "comment": "Review the ending."}).status_code == 200
+    assert client.delete(f"{base}/segments/{extra.json()['id']}", headers=extra_owner["headers"],
+                         params={"version": extra.json()["version"]}).status_code == 204
+
+    payload, _ = download_export(client, reviewer, export_schema, revision="submitted")
+    video, = payload["videos"]
+    assert video["protocol_group"] == "shared"
+    assert video["frame_count"] == 30
+    contributor_frames = {}
+    for author in video["human_annotations"]:
+        contributor_frames[author["annotator_id"]] = [
+            set(range(segment["start_frame"], segment["end_frame"])) for segment in author["segments"]
+        ]
+    assert set(contributor_frames) == {author["id"] for author in authors}
+    assert len(contributor_frames[extra_owner["id"]]) == 2
+    left, right = (contributor_frames[author["id"]] for author in authors)
+
+    # Each frame in this fixture occupies 100 ms. Set intersections on exported
+    # frame numbers give an independent reference for the time-based report.
+    def mean_best_match(source, target):
+        return sum(max(len(a & b) / len(a | b) for b in target) for a in source) / len(source)
+
+    overlap = (mean_best_match(left, right) + mean_best_match(right, left)) / 2
+    covered_a, covered_b = set.union(*left), set.union(*right)
+    n = video["frame_count"]
+    observed = sum((frame in covered_a) == (frame in covered_b) for frame in range(n)) / n
+    expected = (len(covered_a) * len(covered_b) + (n - len(covered_a)) * (n - len(covered_b))) / n**2
+    assert overlap == 0.75
+
+    for headers in (reviewer, admin):
+        detail = client.get(video_url, headers=headers)
+        collection = client.get(collection_url, headers=headers)
+        assert detail.status_code == collection.status_code == 200
+        group = collection.json()
+        assert group["revision"] == "submitted"
+        assert group["protocol_group"] == "shared"
+        report, = group["videos"]
+        assert report["comparisons"] == detail.json()["comparisons"]
+        assert report["video_id"] == video_id
+        pair, = report["comparisons"]
+        assert {pair["annotator_a"], pair["annotator_b"]} == set(contributor_frames)
+        assert pair["segment_count_a"] == len(contributor_frames[pair["annotator_a"]])
+        assert pair["segment_count_b"] == len(contributor_frames[pair["annotator_b"]])
+        assert pair["annotation_round"] == pair["submission_version_a"] == pair["submission_version_b"] == 1
+        assert pair["mean_temporal_overlap"] == pytest.approx(overlap, abs=1e-6)
+        assert pair["raw_percentage_agreement"] == pytest.approx(observed * 100, abs=1e-6)
+        assert pair["cohens_kappa"] == pytest.approx((observed - expected) / (1 - expected), abs=1e-6)
+        summary, = group["pair_summaries"]
+        assert summary["video_count"] == 1
+        assert summary["mean_temporal_overlap"] == pytest.approx(overlap, abs=1e-6)
+        assert summary["bootstrap_95_ci"] is None
+
+
+@pytest.mark.parametrize(("protocol_group", "peer_round"), [("individual", 1), ("shared", 2)])
+def test_agreement_excludes_individual_videos_and_cross_round_pairs(workflow, protocol_group, peer_round):
+    client, _, users, base, _ = workflow
+    video_id, authors = assign_agreement_pair(workflow, protocol_group, peer_round)
+    for author in authors:
+        assert client.post(f"{base}/annotation-session/submit", headers=author["headers"],
+                           json={"expected_version": 0}).status_code == 200
+    reviewer = users["reviewer"]["headers"]
+    response = client.get(f"/api/exports/agreement/{video_id}", headers=reviewer)
+    assert response.status_code == 200
     report = response.json()
-    assert report["video_id"] == video_id
-    comparison, = report["comparisons"]
-    assert {comparison["annotator_a"], comparison["annotator_b"]} == {author["id"], peer["id"]}
-    assert comparison["segment_count_a"] == comparison["segment_count_b"] == 1
-    assert comparison["mean_temporal_overlap"] == 0.5
+    assert report["comparisons"] == []
+    collection = client.get("/api/exports/agreement", headers=reviewer)
+    assert collection.status_code == 200
+    assert collection.json()["pair_summaries"] == []
+    if protocol_group == "individual":
+        assert report["contributors"] == collection.json()["videos"] == []
+    else:
+        assert {row["annotation_round"] for row in report["contributors"]} == {1, 2}
+        assert [row["video_id"] for row in collection.json()["videos"]] == [video_id]
 
 
 def download_export(client, headers, export_schema, *, revision=None):

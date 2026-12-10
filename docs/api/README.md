@@ -54,3 +54,28 @@ The [JSON schema](../../shared/schemas/annotation-export.schema.json) describes 
 - A video with just a standalone transcript or just a summary retains the
   original flat result shape. A video with no saved results has
   `automatic_outputs: null`.
+
+## Shared-set agreement
+
+`GET /api/exports/agreement` returns the shared videos, pairwise comparisons and
+cross-video summaries visible to reviewers and administrators. Add a video ID to
+the path for one report. An existing individual video has no eligible comparisons.
+Use JSON exports with `revision=submitted` to reproduce the scores. Group by video
+and study round, and use the latest submitted revision identified for each author.
+A returned assignment contributes its submitted snapshot until the author resubmits.
+
+* **Temporal overlap.** For each segment, take its best intersection-over-union
+  with a segment from the other author, using seconds. An unmatched segment
+  contributes zero. Average within each author, then average the two author
+  means equally. This measures interval overlap and permits many-to-one matches.
+* **Frame coverage.** For each displayed frame, each author gives one binary
+  observation: covered by at least one segment, or uncovered. Frame intervals
+  include the start and exclude the end. Raw percentage is the fraction of
+  equal observations multiplied by 100. Cohen's kappa adjusts for chance using
+  the two authors' coverage rates. Kappa is undefined when expected agreement
+  is one. Missing frame boundaries prevent coverage scoring. Neither metric
+  measures agreement on the wording of free-text descriptions.
+* **Uncertainty.** For each author pair and round, average video-level overlap
+  with equal video weights. At two or more videos, resample videos with replacement
+  1,000 times using seed 42 and report the 2.5th and 97.5th nearest-rank percentiles.
+  The interval is null for one video and can be unstable for a small shared set.
