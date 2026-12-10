@@ -33,7 +33,6 @@ function Row({ a, onOpenVideo }: { a: Assignment; onOpenVideo: (id: string) => v
     <li className="row">
       <span className="row-name">
         {a.title}
-        <small>{a.original_filename}</small>
       </span>
       <span className="row-meta">{formatDuration(a.duration_seconds)}</span>
       <span className="row-meta">

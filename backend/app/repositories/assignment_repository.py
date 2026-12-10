@@ -35,8 +35,8 @@ LIST_FOR_USER = ASSIGNMENT_PROGRESS + """
 
 PROGRESS_REPORT = f"""
 WITH assignments AS ({ASSIGNMENT_PROGRESS})
-SELECT 'video' AS dimension, video_id AS id, original_filename AS name, status, count(*) AS total
-FROM assignments GROUP BY video_id, original_filename, status
+SELECT 'video' AS dimension, video_id AS id, title AS name, status, count(*) AS total
+FROM assignments GROUP BY video_id, title, status
 UNION ALL
 SELECT 'annotator', a.user_id, u.full_name, a.status, count(*)
 FROM assignments a JOIN users u ON u.id = a.user_id

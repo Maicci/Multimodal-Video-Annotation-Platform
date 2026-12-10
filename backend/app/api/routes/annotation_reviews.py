@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field, field_validator
 from psycopg.types.json import Jsonb
+from fastapi.responses import JSONResponse, Response
 
 from app.api.dependencies import Connection, CurrentUser
 from app.api.video_access import require_video_access
@@ -12,14 +13,16 @@ from app.repositories.annotation_workflow import lock_assignment, review_history
 from app.repositories.segment_repository import list_segments
 from app.repositories.video_summary_repository import find_video_summary
 from app.schemas.segment import SegmentInput
-from app.services.segment_timing import resolve_segment
-
+from app.schemas.text import DatabaseText
+from app.services.segment_timing import resolve_segment, timeline_for
+import csv
+import io
 router = APIRouter(tags=["annotation reviews"])
 
 
 class WorkflowAction(BaseModel):
     expected_version: int = Field(ge=0)
-    comment: str = Field(default="", max_length=10000)
+    comment: DatabaseText = Field(default="", max_length=10000)
 
     @field_validator("comment")
     @classmethod
@@ -29,7 +32,7 @@ class WorkflowAction(BaseModel):
 
 def require_reviewer(user):
     if user["role"] not in ("reviewer", "administrator"):
-        raise HTTPException(403, "Reviewer role required")
+        raise HTTPException(403, "Administrator role required")
 
 
 def check_version(assignment, payload):
@@ -71,11 +74,10 @@ def submit_work(video_id, connection, user, payload, resubmit=False):
             raise HTTPException(422, "Save at least one segment with both descriptions and a whole-video summary before submitting.")
         if video.processing_status != "COMPLETED":
             raise HTTPException(409, "Wait for video processing before submitting.")
+        timeline = timeline_for(video)
         normalized = []
         for segment in segments:
-            if video.duration_seconds is not None and segment["end_time"] > video.duration_seconds:
-                raise HTTPException(422, "A segment exceeds the video duration.")
-            timing = resolve_segment(video, SegmentInput(**segment))
+            timing = resolve_segment(video, SegmentInput(**segment), stored=True, timeline=timeline)
             normalized.append({**segment, **timing.model_dump()})
         return record_event(connection, assignment, user, "resubmitted" if resubmit else "submitted",
                             "submitted", payload, {"segments": normalized, "summary": summary["summary"]})
@@ -111,7 +113,7 @@ def queue(connection: Connection, user: CurrentUser):
     require_reviewer(user)
     return connection.execute("""
         SELECT a.id, a.video_id, a.user_id AS author_id, a.status, a.workflow_version,
-            a.updated_at, v.original_filename AS filename, u.full_name AS author_name
+            a.updated_at, v.title AS name, u.full_name AS author_name
         FROM video_assignments a JOIN videos v ON v.id = a.video_id JOIN users u ON u.id = a.user_id
         WHERE a.status IN ('submitted', 'returned', 'approved')
         ORDER BY (a.status = 'submitted') DESC, a.updated_at, a.id
@@ -124,7 +126,7 @@ def detail(assignment_id: UUID, connection: Connection, user: CurrentUser):
     # Hold the same row lock as decisions so metadata, snapshot and history agree.
     with connection:
         assignment = connection.execute("""
-            SELECT a.*, u.full_name AS author_name, v.original_filename AS filename
+            SELECT a.*, u.full_name AS author_name, v.title AS name
             FROM video_assignments a JOIN users u ON u.id = a.user_id JOIN videos v ON v.id = a.video_id
             WHERE a.id = %s FOR UPDATE OF a
         """, (str(assignment_id),)).fetchone()
@@ -138,11 +140,182 @@ def detail(assignment_id: UUID, connection: Connection, user: CurrentUser):
             raise HTTPException(404, "No submitted annotation is available for review")
         return {"id": assignment["id"], "video_id": assignment["video_id"],
                 "author_id": assignment["user_id"], "author_name": assignment["author_name"],
-                "filename": assignment["filename"], "status": assignment["status"],
+                "name": assignment["name"], "status": assignment["status"],
                 "workflow_version": assignment["workflow_version"],
                 "submitted_at": submission["created_at"], "submission_version": submission["version"],
                 **submission["snapshot"], "review_history": review_history(connection, assignment_id),
                 "can_review": str(user["id"]) != str(assignment["user_id"]) and assignment["status"] == "submitted"}
+        
+        
+@router.get("/api/reviews/{assignment_id}/export/json")
+def export_json(
+    assignment_id: UUID,
+    connection: Connection,
+    user: CurrentUser,
+):
+    require_reviewer(user)
+
+    assignment = connection.execute(
+        """
+        SELECT
+            a.id,
+            a.video_id,
+            a.user_id,
+            a.status,
+            v.title AS video_name,
+            v.original_filename AS filename,
+            u.full_name AS author_name,
+            u.email AS author_email
+        FROM video_assignments a
+        JOIN videos v ON v.id = a.video_id
+        JOIN users u ON u.id = a.user_id
+        WHERE a.id = %s
+        """,
+        (str(assignment_id),),
+    ).fetchone()
+
+    if not assignment:
+        raise HTTPException(404, "Review not found")
+
+    submission = connection.execute(
+        """
+        SELECT snapshot, created_at, version
+        FROM annotation_review_events
+        WHERE assignment_id = %s
+          AND snapshot IS NOT NULL
+        ORDER BY version DESC
+        LIMIT 1
+        """,
+        (str(assignment_id),),
+    ).fetchone()
+
+    if not submission:
+        raise HTTPException(
+            404,
+            "No submitted annotation is available for export",
+        )
+
+    export_data = {
+        "assignment_id": assignment["id"],
+        "video": {
+            "id": assignment["video_id"],
+            "title": assignment["video_name"],
+            "filename": assignment["filename"],
+        },
+        "annotator": {
+            "id": assignment["user_id"],
+            "name": assignment["author_name"],
+            "email": assignment["author_email"],
+        },
+        "status": assignment["status"],
+        "submission_version": submission["version"],
+        "submitted_at": submission["created_at"],
+        "annotation": submission["snapshot"],
+    }
+
+    return JSONResponse(
+        content=jsonable_encoder(export_data),
+        headers={
+            "Content-Disposition":
+                f'attachment; filename="annotation-{assignment_id}.json"'
+        },
+    )
+    
+    
+@router.get("/api/reviews/{assignment_id}/export/csv")
+def export_csv(
+    assignment_id: UUID,
+    connection: Connection,
+    user: CurrentUser,
+):
+    require_reviewer(user)
+
+    assignment = connection.execute(
+        """
+        SELECT
+            a.id,
+            a.video_id,
+            a.user_id,
+            a.status,
+            v.title AS video_title,
+            v.original_filename AS filename,
+            u.full_name AS author_name,
+            u.email AS author_email
+        FROM video_assignments a
+        JOIN videos v ON v.id = a.video_id
+        JOIN users u ON u.id = a.user_id
+        WHERE a.id = %s
+        """,
+        (str(assignment_id),),
+    ).fetchone()
+
+    if not assignment:
+        raise HTTPException(404, "Review not found")
+
+    submission = connection.execute(
+        """
+        SELECT snapshot, created_at, version
+        FROM annotation_review_events
+        WHERE assignment_id = %s
+          AND snapshot IS NOT NULL
+        ORDER BY version DESC
+        LIMIT 1
+        """,
+        (str(assignment_id),),
+    ).fetchone()
+
+    if not submission:
+        raise HTTPException(
+            404,
+            "No submitted annotation is available for export",
+        )
+
+    snapshot = submission["snapshot"]
+    segments = snapshot.get("segments", [])
+
+    output = io.StringIO()
+
+    writer = csv.writer(output)
+
+    writer.writerow([
+        "video_id",
+        "video_title",
+        "filename",
+        "annotator_name",
+        "annotator_email",
+        "segment_id",
+        "title",
+        "start_time",
+        "end_time",
+        "description",
+        "audio_description",
+        "summary",
+    ])
+
+    for segment in segments:
+        writer.writerow([
+            assignment["video_id"],
+            assignment["video_title"],
+            assignment["filename"],
+            assignment["author_name"],
+            assignment["author_email"],
+            segment.get("id", ""),
+            segment.get("title", ""),
+            segment.get("start_time", ""),
+            segment.get("end_time", ""),
+            segment.get("description", ""),
+            segment.get("audio_description", ""),
+            snapshot.get("summary", ""),
+        ])
+
+    return Response(
+        content=output.getvalue(),
+        media_type="text/csv",
+        headers={
+            "Content-Disposition":
+                f'attachment; filename="annotation-{assignment_id}.csv"'
+        },
+    )
 
 
 def decide(assignment_id, payload, connection, user, decision):

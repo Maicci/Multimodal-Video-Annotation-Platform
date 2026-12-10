@@ -55,6 +55,21 @@ def save_work(client, base, headers):
     return segment.json()
 
 
+def test_playback_token_respects_current_video_access_after_role_change(workflow):
+    client, admin, users, base, _ = workflow
+    reviewer = users["reviewer"]
+    issued = client.post(f"{base}/media-token", headers=reviewer["headers"])
+    assert issued.status_code == 200
+    playback = {"media_token": issued.json()["token"]}
+    assert client.get(f"{base}/stream", params=playback).status_code == 200
+
+    changed = client.patch(f"/api/users/{reviewer['id']}/role", headers=admin,
+                           json={"role": "annotator"})
+    assert changed.status_code == 200
+    assert client.get(f"{base}/stream", params=playback).status_code == 403
+    assert client.post(f"{base}/media-token", headers=reviewer["headers"]).status_code == 403
+
+
 def test_return_revise_resubmit_approve_and_restart(workflow):
     client, admin, users, base, settings = workflow
     author = users["annotator"]["headers"]
@@ -92,6 +107,11 @@ def test_return_revise_resubmit_approve_and_restart(workflow):
     assert history[1]["actor_id"] == users["reviewer"]["id"]
     assert history[0]["actor_id"] == users["annotator"]["id"]
     assert all(event["created_at"] for event in history)
+
+    for name in ("annotator", "reviewer"):
+        deletion = client.delete(f"/api/users/{users[name]['id']}", headers=admin)
+        assert deletion.status_code == 409
+    assert client.get(review, headers=reviewer).json()["review_history"] == history
 
     # A new application instance runs initialization/migrations against the same
     # stored database. The accepted revision, lock and audit history must survive.
@@ -153,3 +173,50 @@ def test_permissions_validation_and_skip_resume(workflow):
     assert client.patch(f"/api/users/{users['annotator']['id']}/role", headers=admin, json={"role": "reviewer"}).status_code == 200
     assert client.post(f"/api/reviews/{review_id}/approve", headers=author, json={"expected_version": 2}).status_code == 403
     assert client.post(f"/api/reviews/{review_id}/approve", headers=admin, json={"expected_version": 2}).status_code == 200
+
+
+def test_admin_can_export_annotation_as_json(workflow):
+    client, admin, users, base, _ = workflow
+    author = users["annotator"]["headers"]
+    save_work(client, base, author)
+    assert client.post(f"{base}/annotation-session/submit", headers=author,
+                       json={"expected_version": 0}).status_code == 200
+    review_id = client.get("/api/reviews", headers=admin).json()[0]["id"]
+    response = client.get(f"/api/reviews/{review_id}/export/json", headers=admin)
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.headers["content-disposition"] == f'attachment; filename="annotation-{review_id}.json"'
+    data = response.json()
+    assert data["video"]["filename"] == "review.mp4"
+    assert data["annotator"]["email"] == "annotator@example.com"
+    assert data["annotation"]["summary"] == "Whole video"
+    assert data["annotation"]["segments"][0]["title"] == "Opening"
+
+
+def test_admin_can_export_annotation_as_csv(workflow):
+    client, admin, users, base, _ = workflow
+    author = users["annotator"]["headers"]
+    save_work(client, base, author)
+    assert client.post(f"{base}/annotation-session/submit", headers=author,
+                       json={"expected_version": 0}).status_code == 200
+    review_id = client.get("/api/reviews", headers=admin).json()[0]["id"]
+    response = client.get(f"/api/reviews/{review_id}/export/csv", headers=admin)
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    assert response.headers["content-disposition"] == f'attachment; filename="annotation-{review_id}.csv"'
+    assert "review.mp4" in response.text
+    assert "annotator@example.com" in response.text
+    assert "Opening" in response.text
+    assert "Whole video" in response.text
+
+
+@pytest.mark.parametrize("format", ["json", "csv"])
+def test_annotator_cannot_export_annotations(workflow, format):
+    client, admin, users, base, _ = workflow
+    author = users["annotator"]["headers"]
+    save_work(client, base, author)
+    assert client.post(f"{base}/annotation-session/submit", headers=author,
+                       json={"expected_version": 0}).status_code == 200
+    review_id = client.get("/api/reviews", headers=admin).json()[0]["id"]
+    assert client.get(f"/api/reviews/{review_id}/export/{format}",
+                      headers=author).status_code == 403

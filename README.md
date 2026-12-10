@@ -1,31 +1,26 @@
 # Multimodal Video Annotation Platform
 
-This repository contains a Python-based research prototype for a browser-driven multimodal video annotation system. The runnable FastAPI example lives in `examples/`, alongside the application in `backend/` and browser client in `frontend/`.
+This repository contains a Python-based research prototype for a browser-driven multimodal video annotation system.
 
 To try the current frontend and backend together, use the Docker setup in
 [`test-space/README.md`](test-space/README.md).
 
-## Features in this initial prototype
+## Features
 
-- FastAPI backend with health and video APIs
-- Video upload and listing endpoints
-- In-memory background processing jobs with status polling
-- Optional CPU pipeline for MediaPipe Pose, openSMILE, and Whisper transcription
-- Segment and summary endpoints consistent with the specification
-- Minimal HTML/CSS/JS browser interface to exercise the annotation workflow
-- Clear separation of the research payload from the UI shell
-
-## Run locally
-
-```bash
-python -m venv .venv
-# Windows: .venv\Scripts\activate
-# macOS/Linux: source .venv/bin/activate
-python -m pip install -e ./examples/backend
-uvicorn examples.backend.app.main:app --reload
-```
-
-Visit http://127.0.0.1:8000 in a browser.
+- React + TypeScript frontend
+- FastAPI backend
+- PostgreSQL database
+- Administrator and annotator roles
+- Video upload and processing
+- Video assignment to annotators
+- Timestamp- and frame-based annotation segments
+- Visual and audio descriptions
+- Whole-video summaries
+- Annotation submission and review
+- Audio transcription
+- JSON and CSV annotation export
+- Docker-based development environment
+- Automated backend tests
 
 For multimodal processing, install `requirements-ml.txt`, put the MediaPipe Pose Landmarker Lite model at `models/pose_landmarker_lite.task` (or set `MEDIAPIPE_POSE_MODEL`), then create a video, upload it, and start a job:
 
@@ -40,12 +35,5 @@ curl http://127.0.0.1:8000/api/processing/jobs/<job-id>
 
 The pose backend decision, normalized result schemas, and sample measurements are in [docs/processing.md](docs/processing.md).
 
-## Project direction
 
-The platform is designed to evolve toward:
-
-- synchronized video and waveform interactions
-- multimodal alignment for pose, acoustic features, and speech transcripts
-- multi-user annotation with independent data stores
-- export and agreement reporting
-
+This platform is under development.
