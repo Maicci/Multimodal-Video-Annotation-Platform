@@ -1,6 +1,7 @@
 """Submission lifecycle, immutable review snapshots, permissions and persistence."""
 import csv
 import io
+import json
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -251,27 +252,134 @@ def test_research_agreement_compares_two_annotators_on_the_same_video(workflow):
     assert comparison["mean_temporal_overlap"] == 0.5
 
 
-def test_research_exports_include_current_human_annotations(workflow):
-    client, admin, users, base, _ = workflow
-    author = users["annotator"]
-    segment = save_work(client, base, author["headers"])
-    for path in ("/api/exports/json", "/api/exports/csv"):
+def download_export(client, headers, export_schema, *, revision=None):
+    params = {} if revision is None else {"revision": revision}
+    response = client.get("/api/exports/json", headers=headers, params=params)
+    assert response.status_code == 200, response.text
+    assert "attachment" in response.headers["content-disposition"]
+    payload = json.loads(response.content)
+    export_schema.validate(payload)
+
+    response = client.get("/api/exports/csv", headers=headers, params=params)
+    assert response.status_code == 200, response.text
+    return payload, list(csv.DictReader(io.StringIO(response.text)))
+
+
+def test_current_research_exports_reconcile_with_stored_segments_and_summaries(workflow, export_schema):
+    client, admin, users, base, settings = workflow
+    video_id = base.rsplit("/", 1)[1]
+    author, peer = users["annotator"], users["other"]
+    save_work(client, base, author["headers"])
+    added = client.post(f"{base}/segments", headers=author["headers"], json={
+        "title": "Ending", "start_time": 2.5, "end_time": 2.9,
+        "description": "A bow", "audio_description": "Applause",
+    })
+    assert added.status_code == 201
+    assert client.post("/api/assignments", headers=admin, json={
+        "video_id": video_id, "annotator_id": peer["id"], "annotation_round": 3,
+    }).status_code == 200
+    assert client.put(f"{base}/summary", headers=peer["headers"], json={
+        "summary": "A summary before any segments",
+    }).status_code == 200
+
+    with Database(settings.database_url).connect() as connection:
+        stored_segments = connection.execute("""
+            SELECT id, author_id, start_frame, end_frame, start_time, end_time, description, audio_description
+            FROM segments WHERE video_id = %s ORDER BY start_time
+        """, (video_id,)).fetchall()
+        stored_summaries = connection.execute("""
+            SELECT author_id, summary, version FROM video_summaries WHERE video_id = %s
+        """, (video_id,)).fetchall()
+
+    payload, csv_rows = download_export(client, admin, export_schema)
+    assert payload["revision"] == "current"
+    video, = payload["videos"]
+    assert (video["id"], video["source_filename"], video["protocol_group"]) == (video_id, "review.mp4", "individual")
+    contributors = {row["annotator_id"]: row for row in video["human_annotations"]}
+    assert set(contributors) == {author["id"], peer["id"]}
+    for row in stored_summaries:
+        contributor = contributors[str(row["author_id"])]
+        assert contributor["video_summaries"] == [{"summary": row["summary"], "version": row["version"]}]
+        assert contributor["submission_version"] is None
+    assert contributors[author["id"]]["annotation_round"] == 1
+    assert contributors[peer["id"]]["annotation_round"] == 3
+    assert contributors[peer["id"]]["segments"] == []
+
+    segments = contributors[author["id"]]["segments"]
+    assert len(segments) == len(csv_rows) == len(stored_segments) == 2
+    json_by_id = {segment["id"]: segment for segment in segments}
+    csv_by_id = {row["segment_id"]: row for row in csv_rows}
+    for stored in stored_segments:
+        segment_id = str(stored["id"])
+        segment, row = json_by_id[segment_id], csv_by_id[segment_id]
+        assert (row["video_id"], row["source_filename"], row["annotator_id"]) == (
+            video_id, "review.mp4", str(stored["author_id"]),
+        )
+        assert (row["protocol_group"], row["annotation_round"], row["submission_version"]) == (
+            "individual", "1", "",
+        )
+        for field in ("start_frame", "end_frame", "start_time", "end_time"):
+            assert segment[field] == stored[field]
+            assert float(row[field]) == stored[field]
+        assert segment["video_description"] == row["video_description"] == stored["description"]
+        assert segment["audio_description"] == row["audio_description"] == stored["audio_description"]
+
+
+def test_reviewer_bulk_exports_follow_submissions_and_hide_private_drafts(workflow, export_schema):
+    client, admin, users, base, settings = workflow
+    author, reviewer = users["annotator"]["headers"], users["reviewer"]["headers"]
+    segment = save_work(client, base, author)
+    for fmt in ("json", "csv"):
+        path = f"/api/exports/{fmt}"
         assert client.get(path).status_code == 401
-        assert client.get(path, headers=author["headers"]).status_code == 403
+        for revision in ("current", "submitted"):
+            assert client.get(path, headers=author, params={"revision": revision}).status_code == 403
+        assert client.get(path, headers=reviewer, params={"revision": "current"}).status_code == 403
 
-    response = client.get("/api/exports/json", headers=admin)
-    assert response.status_code == 200, response.text
-    video, = response.json()["videos"]
-    assert video["id"] == segment["video_id"]
-    contributor, = video["human_annotations"]
-    assert contributor["annotator_id"] == author["id"]
-    exported_segment, = contributor["segments"]
-    assert exported_segment["id"] == segment["id"]
-    assert contributor["video_summaries"] == [{"summary": "Whole video", "version": 1}]
+    payload, rows = download_export(client, reviewer, export_schema)
+    assert payload["revision"] == "submitted"
+    assert payload["videos"][0]["human_annotations"] == []
+    assert rows == []
+    assert client.post(f"{base}/annotation-session/submit", headers=author,
+                       json={"expected_version": 0}).status_code == 200
+    review_id = client.get("/api/reviews", headers=reviewer).json()[0]["id"]
+    # Older snapshots persisted the summary text without its edit version.
+    with Database(settings.database_url).connect() as connection:
+        connection.execute("""
+            UPDATE annotation_review_events SET snapshot = snapshot - 'summary_version'
+            WHERE assignment_id = %s AND version = 1
+        """, (review_id,))
+    assert client.post(f"/api/reviews/{review_id}/return", headers=reviewer,
+                       json={"expected_version": 1, "comment": "Clarify the sound."}).status_code == 200
+    edited = client.put(f"{base}/segments/{segment['id']}", headers=author,
+                        json={**segment, "audio_description": "Unsubmitted audio description"})
+    assert edited.status_code == 200
+    assert client.put(f"{base}/summary", headers=author, json={
+        "summary": "Unsubmitted summary", "version": 1,
+    }).status_code == 200
 
-    response = client.get("/api/exports/csv", headers=users["reviewer"]["headers"])
-    assert response.status_code == 200, response.text
-    row, = csv.DictReader(io.StringIO(response.text))
-    assert row["segment_id"] == segment["id"]
-    assert row["annotator_id"] == author["id"]
-    assert row["source_filename"] == "review.mp4"
+    for headers in (reviewer, admin):
+        payload, rows = download_export(client, headers, export_schema, revision="submitted")
+        contributor, = payload["videos"][0]["human_annotations"]
+        assert contributor["annotator_id"] == users["annotator"]["id"]
+        assert contributor["annotation_round"] == contributor["submission_version"] == 1
+        assert contributor["status"] == "returned"
+        assert contributor["video_summaries"] == [{"summary": "Whole video", "version": None}]
+        submitted_segment, = contributor["segments"]
+        row, = rows
+        assert (row["annotation_round"], row["submission_version"], row["status"]) == ("1", "1", "returned")
+        assert submitted_segment["id"] == row["segment_id"] == segment["id"]
+        assert submitted_segment["audio_description"] == row["audio_description"] == "Audible speech"
+        assert "Unsubmitted" not in json.dumps([payload, rows])
+
+    payload, rows = download_export(client, admin, export_schema, revision="current")
+    contributor, = payload["videos"][0]["human_annotations"]
+    assert contributor["video_summaries"] == [{"summary": "Unsubmitted summary", "version": 2}]
+    assert rows[0]["audio_description"] == "Unsubmitted audio description"
+    assert client.post(f"{base}/annotation-session/resubmit", headers=author,
+                       json={"expected_version": 2}).status_code == 200
+    payload, rows = download_export(client, reviewer, export_schema)
+    contributor, = payload["videos"][0]["human_annotations"]
+    assert (contributor["annotation_round"], contributor["submission_version"]) == (1, 3)
+    assert contributor["video_summaries"] == [{"summary": "Unsubmitted summary", "version": 2}]
+    assert (rows[0]["submission_version"], rows[0]["audio_description"]) == ("3", "Unsubmitted audio description")

@@ -26,6 +26,7 @@ dependencies = [
 whisper = ["faster-whisper>=1.1,<2.0"]
 test = [
     "httpx2>=2.0,<3.0",
+    "jsonschema>=4.18,<5.0",
     "pytest>=8.0,<9.0",
 ]
 

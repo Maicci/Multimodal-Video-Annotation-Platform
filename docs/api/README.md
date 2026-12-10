@@ -28,6 +28,21 @@ per human segment, and `GET /api/exports/json` for annotations grouped by
 video and annotator. The JSON export includes a separate `automatic_outputs`
 field per video.
 
+Bulk research export version 1.1 adds the protocol group, annotation round, assignment
+status and submission version. When creating an assignment, administrators can supply
+a positive integer `annotation_round` (default 1). Existing assignments and unassigned
+legacy drafts use round 1. The current assignment model supports one assignment per
+video and annotator. Resubmission updates the submission version within that round.
+Legacy drafts can have missing frame indices.
+
+Administrators can select `?revision=current` (the default) for saved work or
+`?revision=submitted` for the latest immutable submission from each author.
+Reviewers receive submitted snapshots and requesting current drafts returns 403.
+Each JSON contributor includes up to one saved whole-video summary, including
+contributors who only saved a summary. Snapshot summary edit versions are null
+for older submissions that did not record them. CSV includes only segment rows.
+The [JSON schema](../../shared/schemas/annotation-export.schema.json) describes the download.
+
 - If multimodal output or multiple job types exist, `automatic_outputs` is an
   object keyed by the available types. `multimodal` contains the complete
   normalized analysis artifact, including each modality, timestamps and stage

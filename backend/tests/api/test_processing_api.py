@@ -107,7 +107,7 @@ def test_duplicate_jobs_and_restart_recovery(setup, monkeypatch):
     assert "restart" in job["error"]
 
 
-def test_partial_analysis_reuses_whisper_and_exports_each_job_type(setup, monkeypatch):
+def test_partial_analysis_reuses_whisper_and_exports_each_job_type(setup, monkeypatch, export_schema):
     client, headers, video_id, database = setup
     video_url = f"/api/videos/{video_id}"
     legacy = {"model": "tiny", "segments": [{"start_seconds": 0, "end_seconds": 1, "text": "Earlier."}]}
@@ -117,7 +117,11 @@ def test_partial_analysis_reuses_whisper_and_exports_each_job_type(setup, monkey
     old_job = client.post(f"{video_url}/transcription", headers=headers).json()
     old_transcript = client.get(f"/api/processing/jobs/{old_job['id']}/transcript", headers=headers)
     assert old_transcript.json()["result"] == legacy
-    assert client.get("/api/exports/json", headers=headers).json()["videos"][0]["automatic_outputs"] == legacy
+    legacy_export = client.get("/api/exports/json", headers=headers)
+    assert legacy_export.status_code == 200
+    legacy_payload = json.loads(legacy_export.content)
+    export_schema.validate(legacy_payload)
+    assert legacy_payload["videos"][0]["automatic_outputs"] == legacy
 
     queued = client.post(f"{video_url}/analysis", headers=headers)
     assert queued.status_code == 202
@@ -162,7 +166,9 @@ def test_partial_analysis_reuses_whisper_and_exports_each_job_type(setup, monkey
 
     exported = client.get("/api/exports/json", headers=headers)
     assert exported.status_code == 200
-    assert exported.json()["videos"][0]["automatic_outputs"] == {
+    streamed_payload = json.loads(exported.content)
+    export_schema.validate(streamed_payload)
+    assert streamed_payload["videos"][0]["automatic_outputs"] == {
         "multimodal": full, "transcription": legacy, "automatic_summary": result,
     }
     assert "From analysis." not in client.get("/api/exports/csv", headers=headers).text

@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import logging
 import tempfile
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
-from app.api.dependencies import Connection, get_current_user
+from app.api.dependencies import Connection, CurrentUser, get_current_user
+from app.repositories.export_repository import ExportRevision, annotation_export_rows
 from app.services.export_service import build_csv, build_json_export, write_json_export
 from app.services.video_storage import analysis_directory
 from app.services.agreement_service import raw_percentage, cohens_kappa, temporal_overlap
@@ -25,50 +27,34 @@ def require_export_role(user: dict) -> dict:
     return user
 
 
-@router.get("/api/exports/csv")
-def export_csv(connection: Connection, user=Depends(get_current_user)):
+def select_export_revision(user: CurrentUser, revision: ExportRevision | None = None) -> ExportRevision:
     require_export_role(user)
-    rows = connection.execute("""
-        SELECT s.video_id, v.original_filename AS source_filename,
-               s.author_id AS annotator_id, u.full_name AS annotator_name,
-               s.id AS segment_id, s.title AS segment_title,
-               s.start_frame, s.end_frame, s.start_time, s.end_time,
-               s.description, s.audio_description,
-               COALESCE(vs.summary, '') AS summary,
-               COALESCE(vs.version, 0) AS summary_version
-        FROM segments s
-        JOIN videos v ON v.id = s.video_id
-        JOIN users u ON u.id = s.author_id
-        LEFT JOIN video_summaries vs ON vs.video_id = s.video_id AND vs.author_id = s.author_id
-        ORDER BY s.video_id, s.author_id, s.start_time
-    """).fetchall()
+    if user["role"] == "reviewer":
+        if revision == "current":
+            raise HTTPException(403, "Current annotations require an administrator")
+        return "submitted"
+    return revision or "current"
+
+
+SelectedRevision = Annotated[ExportRevision, Depends(select_export_revision)]
+
+
+@router.get("/api/exports/csv")
+def export_csv(connection: Connection, revision: SelectedRevision):
+    rows = annotation_export_rows(connection, revision)
     return PlainTextResponse(build_csv(rows), media_type="text/csv", headers={
         "Content-Disposition": "attachment; filename=annotations.csv",
     })
 
 
 @router.get("/api/exports/json")
-def export_json(connection: Connection, user=Depends(get_current_user)):
-    require_export_role(user)
+def export_json(connection: Connection, revision: SelectedRevision):
     videos = connection.execute("""
         SELECT id, original_filename AS source_filename, duration_seconds,
-               frame_count, is_vfr
+               frame_count, is_vfr, protocol_group
         FROM videos ORDER BY upload_time
     """).fetchall()
-    humans = connection.execute("""
-        SELECT s.video_id, v.original_filename AS source_filename,
-               s.author_id AS annotator_id, u.full_name AS annotator_name,
-               s.id AS segment_id, s.title AS segment_title,
-               s.start_frame, s.end_frame, s.start_time, s.end_time,
-               s.description, s.audio_description,
-               COALESCE(vs.summary, '') AS summary,
-               COALESCE(vs.version, 0) AS summary_version
-        FROM segments s
-        JOIN videos v ON v.id = s.video_id
-        JOIN users u ON u.id = s.author_id
-        LEFT JOIN video_summaries vs ON vs.video_id = s.video_id AND vs.author_id = s.author_id
-        ORDER BY s.video_id, s.author_id, s.start_time
-    """).fetchall()
+    humans = annotation_export_rows(connection, revision)
     processing = connection.execute("""
         SELECT DISTINCT ON (j.video_id, j.job_type) j.id, j.video_id, j.job_type, j.result, v.storage_path
         FROM processing_jobs j JOIN videos v ON v.id = j.video_id
@@ -78,6 +64,7 @@ def export_json(connection: Connection, user=Depends(get_current_user)):
         ORDER BY j.video_id, j.job_type, j.created_at DESC, j.id DESC
     """).fetchall()
     payload = build_json_export(videos, humans, processing)
+    payload["revision"] = revision
     headers = {"Content-Disposition": "attachment; filename=annotations.json"}
     analysis_files = {
         str(row["video_id"]): analysis_directory(row["storage_path"], row["video_id"], row["id"]) / "processing.json"

@@ -10,6 +10,7 @@ SELECT a.user_id,
        v.original_filename,
        v.duration_seconds,
        v.protocol_group,
+       a.annotation_round,
        CASE
            WHEN a.status IN ('completed', 'submitted', 'returned', 'approved', 'skipped') THEN a.status
            WHEN s.n > 0 OR EXISTS (SELECT 1 FROM video_summaries vs WHERE vs.video_id = a.video_id AND vs.author_id = a.user_id AND trim(vs.summary) <> '') THEN 'in_progress'
@@ -47,13 +48,15 @@ ORDER BY dimension, name, id, status
 CREATE_ASSIGNMENT = """
 INSERT INTO video_assignments (
     video_id,
-    user_id
+    user_id,
+    annotation_round
 )
 VALUES (
     %(video_id)s,
-    %(user_id)s
+    %(user_id)s,
+    %(annotation_round)s
 )
-RETURNING video_id, user_id, status, assigned_at, updated_at
+RETURNING video_id, user_id, annotation_round, status, assigned_at, updated_at
 """
 
 
@@ -74,6 +77,7 @@ class AssignmentRepository:
         self,
         video_id: UUID,
         user_id: UUID,
+        annotation_round: int = 1,
     ) -> dict[str, Any]:
         with self.database.connect() as connection:
             return connection.execute(
@@ -81,5 +85,6 @@ class AssignmentRepository:
                 {
                     "video_id": video_id,
                     "user_id": user_id,
+                    "annotation_round": annotation_round,
                 },
             ).fetchone()
