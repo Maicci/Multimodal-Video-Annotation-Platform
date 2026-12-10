@@ -93,3 +93,30 @@ Administrators can choose a study set on upload (multipart field `protocol_group
 default `individual`) or change an existing video's set in the video list.
 `PATCH /api/videos/{video_id}/protocol-group` accepts a JSON `protocol_group`
 of `shared` or `individual`. Changing the set affects subsequent reports.
+
+## Whole-video summary benchmarks
+
+After transcription, an administrator can queue a benchmark with
+`POST /api/videos/{video_id}/automatic-summary`. Poll the returned job ID at
+`GET /api/processing/jobs/{job_id}`. The resulting JSON includes the source
+transcription job. Submitted human summaries and segment descriptions remain
+separate data in the research export.
+
+The backend accepts a chat-completions provider configured with
+`LLM_SUMMARY_ENDPOINT` and `LLM_SUMMARY_MODEL`. Set `LLM_SUMMARY_PROVIDER` for
+the recorded provider name and `LLM_SUMMARY_API_KEY` if authentication is needed.
+Only the backend receives these settings. Configure an endpoint approved to receive
+the source transcript, and recreate the backend container after changing its
+environment. Unconfigured providers yield individual method outcomes in the export.
+
+| Result key | Method |
+|---|---|
+| `traditional` | Selects longer source speech segments and presents them in chronological order. |
+| `llm_extractive` | The provider selects source segment indices. The backend validates the selection and copies the original transcript words. |
+| `llm` | The provider generates a whole-video abstractive summary from the transcript. |
+| `traditional_abstractive` | An English-language baseline uses a template to describe speech structure and prominent content terms. Unsupported languages or insufficient lexical content have an explicit outcome. |
+
+These are transcript-based comparisons. A visual event or gesture absent from the
+transcript supplies no evidence for a summary. Read each method's status alongside
+the summary when comparing results, including when a job completed with only some
+methods available.

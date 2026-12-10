@@ -24,6 +24,10 @@ services:
       INITIAL_ADMIN_EMAIL: admin@example.com
       INITIAL_ADMIN_PASSWORD: test-password-123
       WHISPER_MODEL: ${WHISPER_MODEL:-tiny}
+      LLM_SUMMARY_ENDPOINT: ${LLM_SUMMARY_ENDPOINT:-}
+      LLM_SUMMARY_MODEL: ${LLM_SUMMARY_MODEL:-}
+      LLM_SUMMARY_PROVIDER: ${LLM_SUMMARY_PROVIDER:-openai-compatible}
+      LLM_SUMMARY_API_KEY: ${LLM_SUMMARY_API_KEY:-}
       WHISPER_CACHE_DIR: /workspace/models
       VIDEO_STORAGE_PATH: /workspace/storage/videos/original
     volumes:
