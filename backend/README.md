@@ -35,9 +35,9 @@ in the `Authorization` header.
 - `POST /api/auth/login` and `GET /api/auth/me`
 - Administrator-only user creation, listing, role changes, and deletion at
   `/api/users`
-- Authenticated `POST /api/videos/upload` for MP4 and MOV uploads. Source bytes
-  are stored unchanged under `storage/videos/original` by default; duplicate
-  filenames return `409` and are never overwritten.
+- Administrator-only `POST /api/videos/upload` for MP4 and MOV uploads. Source bytes
+  are stored unchanged under `storage/videos/original` by default. Identical file
+  contents return `409`, including when the filename differs.
 - Authenticated video listing, administrator-only deletion, and video playback
 - Saved segment creation/editing for annotators and administrators
 
@@ -50,8 +50,11 @@ Video uploads are limited to 500 MiB by default. Set `MAX_VIDEO_SIZE_MB` to
 change the limit and `VIDEO_STORAGE_PATH` to change the source-video directory.
 The host must provide `ffprobe` on `PATH` for initial duration, resolution,
 frame-rate, and codec extraction. Successful uploads are handed to a FastAPI
-background task and advance to `PROCESSING`; the multimodal processing
-implementation can be connected at `app/services/video_processing.py`.
+background task that prepares the timeline, thumbnails and playback waveform.
+It marks the video ready and queues automatic ML analysis in PostgreSQL.
+Run the [Compose stack](../test-space/README.md) to start the API together
+with the worker that consumes these jobs. See the [API guide](../docs/api/README.md)
+for analysis status, transcripts, retries and research exports.
 
 Existing SQLite data is not automatically copied to PostgreSQL. Back up or
 export any data you need before switching database backends.

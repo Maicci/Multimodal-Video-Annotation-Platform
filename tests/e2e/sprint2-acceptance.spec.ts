@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { deleteTestVideo } from './delete-test-video';
 
 type Segment = {
   id: string; title: string; start_frame: number; end_frame: number;
@@ -256,7 +257,7 @@ for (const kind of ['cfr', 'vfr'] as const) {
       expect(metrics.playbackMaxErrorMs).toBeLessThanOrEqual(100);
     } finally {
       try {
-        if (adminHeaders && videoId) expect((await request.delete(`/api/videos/${videoId}`, { headers: adminHeaders })).status()).toBe(204);
+        if (adminHeaders && videoId) await deleteTestVideo(request, videoId, adminHeaders);
         if (adminHeaders && userId) expect((await request.delete(`/api/users/${userId}`, { headers: adminHeaders })).status()).toBe(204);
       } finally {
         rmSync(directory, { recursive: true, force: true });

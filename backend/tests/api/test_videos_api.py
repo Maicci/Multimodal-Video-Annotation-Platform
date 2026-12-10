@@ -7,6 +7,7 @@ from threading import Barrier
 from pathlib import Path
 from typing import cast
 from unittest.mock import Mock
+from uuid import uuid4
 
 import psycopg
 import pytest
@@ -16,6 +17,7 @@ from httpx2 import Response
 
 from app.core.config import Settings
 from app.main import create_app
+from app.repositories.video_repository import complete_video_processing
 from app.services.video_metadata import VideoMetadata, VideoMetadataError
 
 ADMIN_EMAIL = "video-admin@example.com"
@@ -306,3 +308,55 @@ def test_concurrent_identical_uploads_create_one_video(client, monkeypatch):
     assert [created.status_code, duplicate.status_code] == [201, 409]
     assert duplicate.json()["video_id"] == created.json()["id"]
     assert len(list(_app(client).state.settings.video_storage_path.iterdir())) == 1
+
+
+def test_existing_jobs_survive_job_type_migration(client, monkeypatch):
+    """Recreate the pre-worker jobs schema in this test's disposable database."""
+    _patch_upload_dependencies(monkeypatch)
+    video_id = _upload(client, _token(client)).json()["id"]
+    database = _app(client).state.database
+    with database.connect() as connection:
+        connection.execute("ALTER TABLE processing_jobs DROP COLUMN job_type")
+        connection.execute("""
+            CREATE UNIQUE INDEX one_active_transcription ON processing_jobs(video_id)
+            WHERE status IN ('QUEUED', 'RUNNING')
+        """)
+        for model in ("tiny", "automatic-summary"):
+            connection.execute("""
+                INSERT INTO processing_jobs (id, video_id, model, status, result)
+                VALUES (%s, %s, %s, 'COMPLETED', '{"existing": true}')
+            """, (uuid4(), video_id, model))
+
+    database.initialize()
+    database.initialize()
+    with database.connect() as connection:
+        rows = connection.execute("SELECT model, job_type, result FROM processing_jobs").fetchall()
+    assert {row["model"]: row["job_type"] for row in rows} == {
+        "tiny": "transcription", "automatic-summary": "automatic_summary",
+    }
+    assert all(row["result"] == {"existing": True} for row in rows)
+
+
+def test_delete_preserves_source_while_media_is_in_use(client, monkeypatch):
+    _patch_upload_dependencies(monkeypatch)
+    token = _token(client)
+    video_id = _upload(client, token).json()["id"]
+    database = _app(client).state.database
+    with database.connect() as connection:
+        connection.execute("UPDATE videos SET processing_status = 'RUNNING' WHERE id = %s", (video_id,))
+    response = client.delete(f"/api/videos/{video_id}", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 409
+    assert Path(_video_row(client, video_id)["storage_path"]).read_bytes() == VIDEO_BYTES
+
+
+def test_readiness_rolls_back_if_the_queue_write_fails(client, monkeypatch):
+    _patch_upload_dependencies(monkeypatch)
+    video_id = _upload(client, _token(client)).json()["id"]
+    database = _app(client).state.database
+    with database.connect() as connection:
+        connection.execute("UPDATE videos SET processing_status = 'RUNNING' WHERE id = %s", (video_id,))
+    monkeypatch.setattr("app.repositories.video_repository.enqueue_analysis",
+                        Mock(side_effect=psycopg.OperationalError("queue unavailable")))
+    with pytest.raises(psycopg.OperationalError, match="queue unavailable"):
+        complete_video_processing(database.connect(), video_id)
+    assert _video_row(client, video_id)["processing_status"] == "RUNNING"

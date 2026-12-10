@@ -1,7 +1,8 @@
 # Example application
 
-This directory contains the runnable prototype, kept separate from the
-`backend` and `frontend` starter skeletons.
+This directory contains the standalone prototype with its own API and
+in-memory job queue. The [main Docker app](../test-space/README.md) uses the
+same ML extractor and queues analysis automatically on upload.
 
 From the repository root, install and launch the example backend with:
 

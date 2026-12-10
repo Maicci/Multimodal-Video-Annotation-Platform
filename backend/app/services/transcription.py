@@ -52,7 +52,7 @@ def _run_transcription(database_url: str, job_id: str) -> None:
     with database.connect() as connection:
         job = connection.execute("""
             UPDATE processing_jobs SET status = 'RUNNING', started_at = CURRENT_TIMESTAMP
-            WHERE id = %s AND status = 'QUEUED'
+            WHERE id = %s AND job_type = 'transcription' AND status = 'QUEUED'
             RETURNING video_id, model
         """, (job_id,)).fetchone()
         if job is None:
@@ -78,13 +78,14 @@ def _run_transcription(database_url: str, job_id: str) -> None:
 
 
 def recover_interrupted_jobs(database: Database) -> None:
-    # This application currently runs one API process. An interrupted task is
-    # made explicitly retryable instead of remaining "running" after restart.
+    # These tasks run inside the API process. Only the ML worker can decide
+    # whether an interrupted multimodal job is safe to reclaim.
     with database.connect() as connection:
         connection.execute("""
             UPDATE processing_jobs SET status = 'FAILED',
-                error = 'Processing interrupted by server restart. Start transcription again.',
+                error = 'Processing interrupted by server restart. Start the job again.',
                 finished_at = CURRENT_TIMESTAMP WHERE status IN ('QUEUED', 'RUNNING')
+                    AND job_type IN ('transcription', 'automatic_summary')
         """)
         connection.execute("""
             UPDATE videos SET processing_status = 'FAILED',

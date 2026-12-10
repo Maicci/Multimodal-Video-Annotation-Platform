@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { deleteTestVideo } from './delete-test-video';
 
 test('upload, play, annotate, reload, edit, and delete a video', async ({ page, request }) => {
   const tempDir = mkdtempSync(join(tmpdir(), 'video-e2e-'));
@@ -59,7 +60,7 @@ test('upload, play, annotate, reload, edit, and delete a video', async ({ page, 
     expect((await duplicateResponse).status()).toBe(409);
     await expect(page.getByRole('alert')).toHaveText('This video has already been uploaded');
 
-    await row.getByRole('button', { name: 'View' }).click();
+    await row.getByRole('button', { name: 'View', exact: true }).click();
 
     await expect(page.locator('video')).toBeVisible();
     await expect.poll(async () => page.locator('video').evaluate(
@@ -106,7 +107,7 @@ test('upload, play, annotate, reload, edit, and delete a video', async ({ page, 
     await expect(page.getByRole('status').filter({ hasText: 'Summary saved.' })).toBeVisible();
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Videos', exact: true })).toBeVisible();
-    await page.getByRole('row').filter({ hasText: filename }).getByRole('button', { name: 'View' }).click();
+    await page.getByRole('row').filter({ hasText: filename }).getByRole('button', { name: 'View', exact: true }).click();
     await expect(page.getByLabel('Title')).toHaveValue('Opening scene');
     await expect(page.getByLabel('Video description')).toHaveValue('A test pattern appears.');
     await expect(page.getByLabel('Audio description')).toHaveValue('A steady test tone plays.');
@@ -125,7 +126,7 @@ test('upload, play, annotate, reload, edit, and delete a video', async ({ page, 
     await expect(page.getByLabel('Title')).toBeDisabled();
     await expect(page.getByRole('status')).toHaveText('Segment saved.');
     await page.reload();
-    await page.getByRole('row').filter({ hasText: filename }).getByRole('button', { name: 'View' }).click();
+    await page.getByRole('row').filter({ hasText: filename }).getByRole('button', { name: 'View', exact: true }).click();
     await expect(page.getByLabel('Title')).toHaveValue('Edited opening');
 
     page.once('dialog', (dialog) => dialog.accept());
@@ -140,10 +141,7 @@ test('upload, play, annotate, reload, edit, and delete a video', async ({ page, 
         const videos = await listed.json() as Array<{ id: string; filename: string }>;
         const uploadedVideo = videos.find((video) => video.filename === filename);
         if (uploadedVideo) {
-          const deleted = await request.delete(`/api/videos/${uploadedVideo.id}`, { headers });
-          if (deleted.status() !== 204) {
-            throw new Error(`Could not remove test upload (${deleted.status()})`);
-          }
+          await deleteTestVideo(request, uploadedVideo.id, headers);
         }
       }
     } finally {

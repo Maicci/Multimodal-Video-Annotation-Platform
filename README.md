@@ -17,23 +17,18 @@ To try the current frontend and backend together, use the Docker setup in
 - Visual and audio descriptions
 - Whole-video summaries
 - Annotation submission and review
-- Audio transcription
+- Automatic pose, gesture, facial-expression, audio-feature and speech extraction on upload
 - JSON and CSV annotation export
 - Docker-based development environment
 - Automated backend tests
 
-For multimodal processing, install `requirements-ml.txt`, put the MediaPipe Pose Landmarker Lite model at `models/pose_landmarker_lite.task` (or set `MEDIAPIPE_POSE_MODEL`), then create a video, upload it, and start a job:
+Start the main app and its CPU analysis worker from the repository root.
 
 ```bash
-python -m pip install -r requirements-ml.txt
-curl -X POST http://127.0.0.1:8000/api/videos -H 'Content-Type: application/json' \
-	-d '{"title":"Sample","filename":"sample.mp4","annotator_id":"annotator-1"}'
-curl -X POST http://127.0.0.1:8000/api/videos/video-001/upload -F 'file=@sample.mp4'
-curl -X POST http://127.0.0.1:8000/api/videos/video-001/processing
-curl http://127.0.0.1:8000/api/processing/jobs/<job-id>
+docker compose -f test-space/compose.yaml up --build
 ```
 
-The pose backend decision, normalized result schemas, and sample measurements are in [docs/processing.md](docs/processing.md).
+Sign in as the test administrator and upload an MP4 or MOV. Once the video is ready for playback, the worker analyzes it automatically. The video list shows analysis progress and offers the transcript when available. Older uploads can be analyzed from the same list. See the [local app guide](test-space/README.md) for credentials and tests, and the [processing guide](docs/processing.md) for the architecture and output formats.
 
 
 This platform is under development.

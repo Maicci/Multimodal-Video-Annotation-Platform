@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import csv
 import io
+import json
+import shutil
 from datetime import datetime, timezone
-from typing import Iterable
-from uuid import UUID
+from pathlib import Path
+from typing import BinaryIO, Iterable
 
 
 def build_csv(segment_rows: Iterable[dict]) -> str:
@@ -70,14 +72,17 @@ def build_json_export(
                 "version": row["summary_version"],
             })
 
-    automatic = {
-        str(row["video_id"]): row["result"]
-        for row in processing_rows
-        if row.get("result") is not None
-    }
+    automatic: dict[str, dict] = {}
+    for row in processing_rows:
+        if row.get("result") is not None:
+            automatic.setdefault(str(row["video_id"]), {})[row.get("job_type", "transcription")] = row["result"]
     result_videos = []
     for video in videos:
         video_id = str(video["id"])
+        outputs = automatic.get(video_id)
+        if outputs and len(outputs) == 1 and "multimodal" not in outputs:
+            # Keep the original payload for exports containing only one legacy job type.
+            outputs = next(iter(outputs.values()))
         result_videos.append({
             "id": video_id,
             "source_filename": video["source_filename"],
@@ -85,7 +90,7 @@ def build_json_export(
             "frame_count": video["frame_count"],
             "is_vfr": video["is_vfr"],
             "human_annotations": list(humans.get(video_id, {}).values()),
-            "automatic_outputs": automatic.get(video_id),
+            "automatic_outputs": outputs,
         })
 
     return {
@@ -93,3 +98,29 @@ def build_json_export(
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "videos": result_videos,
     }
+
+
+def write_json_export(output: BinaryIO, payload: dict, analysis_files: dict[str, Path]) -> None:
+    """Copy the worker's atomic JSON artifacts without loading dense frame data into memory."""
+    def encode(value) -> bytes:
+        return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+
+    metadata = {key: value for key, value in payload.items() if key != "videos"}
+    # Leave each serialized object open to append its streamed field.
+    output.write(encode(metadata)[:-1] + b',"videos":[')
+    for index, video in enumerate(payload["videos"]):
+        if index:
+            output.write(b",")
+        artifact = analysis_files.get(video["id"])
+        if artifact is None:
+            output.write(encode(video))
+            continue
+        fields = {key: value for key, value in video.items() if key != "automatic_outputs"}
+        output.write(encode(fields)[:-1] + b',"automatic_outputs":{"multimodal":')
+        with artifact.open("rb") as source:
+            shutil.copyfileobj(source, output, length=256 * 1024)
+        for kind, result in video["automatic_outputs"].items():
+            if kind != "multimodal":
+                output.write(b"," + encode(kind) + b":" + encode(result))
+        output.write(b"}}")
+    output.write(b"]}")

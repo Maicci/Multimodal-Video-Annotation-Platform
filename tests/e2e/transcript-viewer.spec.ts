@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { deleteTestVideo } from './delete-test-video';
 
 test('admin verifies transcript against playback, including empty and failed responses', async ({ page, request }) => {
   const tempDir = mkdtempSync(join(tmpdir(), 'transcript-e2e-'));
@@ -44,10 +45,11 @@ test('admin verifies transcript against playback, including empty and failed res
       const response = await route.fetch();
       const videos = await response.json() as Array<{ id: string }>;
       await route.fulfill({ response, json: videos.map((video) => video.id === videoId
-        ? { ...video, transcription_status: 'COMPLETED', transcription_job_id: jobId }
+        ? { ...video, analysis_status: 'COMPLETED', analysis_job_id: jobId,
+            transcription_status: 'COMPLETED', transcription_job_id: jobId }
         : video) });
     });
-    await page.route(`**/api/processing/jobs/${jobId}`, async (route) => {
+    await page.route(`**/api/processing/jobs/${jobId}/transcript`, async (route) => {
       if (transcriptState === 'error') {
         await route.fulfill({ status: 503, json: { detail: 'Temporarily unavailable' } });
       } else {
@@ -107,12 +109,12 @@ test('admin verifies transcript against playback, including empty and failed res
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Annotation reviews', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Transcribe audio' })).toHaveCount(0);
+    await expect(page.getByRole('columnheader', { name: 'Automatic analysis' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'View transcript' })).toHaveCount(0);
   } finally {
     try {
       if (videoId && token) {
-        const deleted = await request.delete(`/api/videos/${videoId}`, { headers: { Authorization: `Bearer ${token}` } });
-        expect(deleted.status()).toBe(204);
+        await deleteTestVideo(request, videoId, { Authorization: `Bearer ${token}` });
       }
     } finally {
       rmSync(tempDir, { recursive: true, force: true });

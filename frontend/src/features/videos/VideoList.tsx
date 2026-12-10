@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { errorMessage } from "../../api/errorMessage";
 import TranscriptViewer from "./TranscriptViewer";
 
 export type VideoItem = {
@@ -10,6 +11,9 @@ export type VideoItem = {
   uploaded_at: string;
   duration: number | null;
   processing_error?: string | null;
+  analysis_status?: string | null;
+  analysis_error?: string | null;
+  analysis_job_id?: string | null;
   transcription_status?: string | null;
   transcription_error?: string | null;
   transcription_job_id?: string | null;
@@ -21,29 +25,69 @@ type Props = {
   onView: (id: string) => void;
   onAssign: (id: string) => void;
   canManageProcessing: boolean;
+  onRefresh: () => Promise<void>;
 };
 
-function VideoList({ videos, onDelete, onView, onAssign, canManageProcessing }: Props) {
-  const [transcriptVideo, setTranscriptVideo] = useState<VideoItem | null>(null);
-  const [jobMessage, setJobMessage] = useState("");
-  const [starting, setStarting] = useState<string | null>(null);
-  async function transcribe(videoId: string) {
-    setStarting(videoId);
-    setJobMessage("");
+function AnalysisCell({ video, onRefresh, onTranscript }: {
+  video: VideoItem;
+  onRefresh: Props["onRefresh"];
+  onTranscript: () => void;
+}) {
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState("");
+  const transcriptionActive = video.transcription_status === "QUEUED" || video.transcription_status === "RUNNING";
+  const hasTranscript = video.transcription_status === "COMPLETED" && Boolean(video.transcription_job_id);
+  const canStartAnalysis = !video.analysis_status || video.analysis_status === "FAILED";
+  const busy = starting || transcriptionActive || video.status !== "COMPLETED";
+
+  async function startJob(kind: "analysis" | "transcription") {
+    setStarting(true);
+    setError("");
+    const fallback = `Could not start ${kind}.`;
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_URL || ""}/api/videos/${videoId}/transcription`, {
+      const response = await fetch(`${import.meta.env.VITE_API_URL || ""}/api/videos/${video.id}/${kind}`, {
         method: "POST", headers: { Authorization: `Bearer ${localStorage.getItem("access_token")}` },
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || "Could not start transcription.");
-      setJobMessage("Transcription queued. Its status will update in the video list.");
-    } catch (cause) { setJobMessage(cause instanceof Error ? cause.message : "Could not start transcription."); }
-    finally { setStarting(null); }
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        setError(errorMessage(data?.detail, fallback));
+      }
+      await onRefresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : fallback);
+    } finally {
+      setStarting(false);
+    }
   }
+  return (
+    <td headers="automatic-analysis">
+      <div>{video.analysis_status || "Not started"}</div>
+      {video.analysis_error && <p>{video.analysis_error}</p>}
+      {video.transcription_status && video.transcription_job_id !== video.analysis_job_id && (
+        <p>Transcription: {video.transcription_status}</p>
+      )}
+      {video.transcription_error && <p>{video.transcription_error}</p>}
+      {canStartAnalysis && (
+        <button type="button" disabled={busy} onClick={() => void startJob("analysis")}>
+          {video.analysis_status === "FAILED" ? "Retry analysis" : "Run analysis"}
+        </button>
+      )}
+      {!video.analysis_status && !hasTranscript && (
+        <button type="button" disabled={busy} onClick={() => void startJob("transcription")}>
+          Transcribe audio
+        </button>
+      )}
+      {hasTranscript && <button type="button" onClick={onTranscript}>View transcript</button>}
+      {error && <p role="alert">{error}</p>}
+    </td>
+  );
+}
+
+function VideoList({ videos, onDelete, onView, onAssign, canManageProcessing, onRefresh }: Props) {
+  const [transcriptVideo, setTranscriptVideo] = useState<VideoItem | null>(null);
   return (
     <section className="video-list">
       <h2>Video list</h2>
-      {jobMessage && <p>{jobMessage}</p>}
 
       <div className="video-table-wrapper">
         <table className="video-table">
@@ -51,16 +95,16 @@ function VideoList({ videos, onDelete, onView, onAssign, canManageProcessing }: 
             <tr>
               <th>Title</th>
               <th>Size</th>
-              <th>Status</th>
+              <th>Video status</th>
               <th>Uploaded</th>
-              <th>Annotations</th>
+              {canManageProcessing && <th id="automatic-analysis" scope="col">Automatic analysis</th>}
               <th>Actions</th>
             </tr>
           </thead>
           <tbody>
             {videos.length === 0 && (
               <tr>
-                <td colSpan={6}>No videos uploaded yet.</td>
+                <td colSpan={canManageProcessing ? 6 : 5}>No videos uploaded yet.</td>
               </tr>
             )}
 
@@ -78,11 +122,11 @@ function VideoList({ videos, onDelete, onView, onAssign, canManageProcessing }: 
                     {v.status}
                   </span>
                   {v.processing_error && <p>{v.processing_error}</p>}
-                  {v.transcription_status && <p>Transcription: {v.transcription_status}</p>}
-                  {v.transcription_error && <p>{v.transcription_error}</p>}
                 </td>
                 <td>{new Date(v.uploaded_at).toLocaleString()}</td>
-                <td>—</td>
+                {canManageProcessing && (
+                  <AnalysisCell video={v} onRefresh={onRefresh} onTranscript={() => setTranscriptVideo(v)} />
+                )}
                 <td>
                   <button type="button" className="view-button" onClick={() => onView(v.id)} disabled={v.status !== "COMPLETED"}>
                     View
@@ -102,12 +146,6 @@ function VideoList({ videos, onDelete, onView, onAssign, canManageProcessing }: 
                   >
                     Delete
                   </button>
-                  {canManageProcessing && <button type="button" onClick={() => void transcribe(v.id)} disabled={starting !== null || v.status !== "COMPLETED" || ["QUEUED", "RUNNING"].includes(v.transcription_status || "")}>
-                    {starting === v.id ? "Starting…" : "Transcribe audio"}
-                  </button>}
-                  {canManageProcessing && v.transcription_status === "COMPLETED" && v.transcription_job_id && (
-                    <button type="button" className="view-button" onClick={() => setTranscriptVideo(v)}>View transcript</button>
-                  )}
                 </td>
               </tr>
             ))}
