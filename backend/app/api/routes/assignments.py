@@ -67,6 +67,7 @@ def create_assignment(
         return AssignmentRepository(database).create(
             request.video_id,
             user["id"],
+            request.annotation_round,
         )
     except psycopg.errors.UniqueViolation as error:
         raise HTTPException(

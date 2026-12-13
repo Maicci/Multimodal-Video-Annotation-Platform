@@ -31,6 +31,8 @@ jobs:
       - name: Check playback access logs for credentials
         shell: bash
         run: docker compose -f test-space/compose.yaml logs --no-color backend frontend | python tests/e2e/check_playback_logs.py
+      - name: Verify the shared-video research pilot with a partial analysis
+        run: docker compose -p annotation-sprint4-pilot -f test-space/compose.yaml -f test-space/sprint4-pilot.compose.yaml --profile e2e up --build --attach e2e --abort-on-container-exit --exit-code-from e2e e2e
       - name: Save browser reports and acceptance evidence
         if: always()
         uses: actions/upload-artifact@v4

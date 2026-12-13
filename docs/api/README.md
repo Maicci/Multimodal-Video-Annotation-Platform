@@ -28,6 +28,21 @@ per human segment, and `GET /api/exports/json` for annotations grouped by
 video and annotator. The JSON export includes a separate `automatic_outputs`
 field per video.
 
+Bulk research export version 1.1 adds the protocol group, annotation round, assignment
+status and submission version. When creating an assignment, administrators can supply
+a positive integer `annotation_round` (default 1). Existing assignments and unassigned
+legacy drafts use round 1. The current assignment model supports one assignment per
+video and annotator. Resubmission updates the submission version within that round.
+Legacy drafts can have missing frame indices.
+
+Administrators can select `?revision=current` (the default) for saved work or
+`?revision=submitted` for the latest immutable submission from each author.
+Reviewers receive submitted snapshots and requesting current drafts returns 403.
+Each JSON contributor includes up to one saved whole-video summary, including
+contributors who only saved a summary. Snapshot summary edit versions are null
+for older submissions that did not record them. CSV includes only segment rows.
+The [JSON schema](../../shared/schemas/annotation-export.schema.json) describes the download.
+
 - If multimodal output or multiple job types exist, `automatic_outputs` is an
   object keyed by the available types. `multimodal` contains the complete
   normalized analysis artifact, including each modality, timestamps and stage
@@ -39,3 +54,69 @@ field per video.
 - A video with just a standalone transcript or just a summary retains the
   original flat result shape. A video with no saved results has
   `automatic_outputs: null`.
+
+## Shared-set agreement
+
+`GET /api/exports/agreement` returns the shared videos, pairwise comparisons and
+cross-video summaries visible to reviewers and administrators. Add a video ID to
+the path for one report. An existing individual video has no eligible comparisons.
+Use JSON exports with `revision=submitted` to reproduce the scores. Group by video
+and study round, and use the latest submitted revision identified for each author.
+A returned assignment contributes its submitted snapshot until the author resubmits.
+
+* **Temporal overlap.** For each segment, take its best intersection-over-union
+  with a segment from the other author, using seconds. An unmatched segment
+  contributes zero. Average within each author, then average the two author
+  means equally. This measures interval overlap and permits many-to-one matches.
+* **Frame coverage.** For each displayed frame, each author gives one binary
+  observation: covered by at least one segment, or uncovered. Frame intervals
+  include the start and exclude the end. Raw percentage is the fraction of
+  equal observations multiplied by 100. Cohen's kappa adjusts for chance using
+  the two authors' coverage rates. Kappa is undefined when expected agreement
+  is one. Missing frame boundaries prevent coverage scoring. Neither metric
+  measures agreement on the wording of free-text descriptions.
+* **Uncertainty.** For each author pair and round, average video-level overlap
+  with equal video weights. At two or more videos, resample videos with replacement
+  1,000 times using seed 42 and report the 2.5th and 97.5th nearest-rank percentiles.
+  The interval is null for one video and can be unstable for a small shared set.
+
+## Dashboard filters
+
+The research dashboard downloads submitted CSV/JSON and displays agreement using
+the same video ID, annotator ID, protocol group and current assignment status.
+Agreements require two submitted annotators from the same round in the shared
+set. Selecting a single annotator still returns their eligible records for download.
+The filter query parameters are `video_id`, `annotator_id`, `protocol_group` and
+`status`. Use `GET /api/exports/options` for video and annotator choices.
+
+Administrators can choose a study set on upload (multipart field `protocol_group`,
+default `individual`) or change an existing video's set in the video list.
+`PATCH /api/videos/{video_id}/protocol-group` accepts a JSON `protocol_group`
+of `shared` or `individual`. Changing the set affects subsequent reports.
+
+## Whole-video summary benchmarks
+
+After transcription, an administrator can queue a benchmark with
+`POST /api/videos/{video_id}/automatic-summary`. Poll the returned job ID at
+`GET /api/processing/jobs/{job_id}`. The resulting JSON includes the source
+transcription job. Submitted human summaries and segment descriptions remain
+separate data in the research export.
+
+The backend accepts a chat-completions provider configured with
+`LLM_SUMMARY_ENDPOINT` and `LLM_SUMMARY_MODEL`. Set `LLM_SUMMARY_PROVIDER` for
+the recorded provider name and `LLM_SUMMARY_API_KEY` if authentication is needed.
+Only the backend receives these settings. Configure an endpoint approved to receive
+the source transcript, and recreate the backend container after changing its
+environment. Unconfigured providers yield individual method outcomes in the export.
+
+| Result key | Method |
+|---|---|
+| `traditional` | Selects longer source speech segments and presents them in chronological order. |
+| `llm_extractive` | The provider selects source segment indices. The backend validates the selection and copies the original transcript words. |
+| `llm` | The provider generates a whole-video abstractive summary from the transcript. |
+| `traditional_abstractive` | An English-language baseline uses a template to describe speech structure and prominent content terms. Unsupported languages or insufficient lexical content have an explicit outcome. |
+
+These are transcript-based comparisons. A visual event or gesture absent from the
+transcript supplies no evidence for a summary. Read each method's status alongside
+the summary when comparing results, including when a job completed with only some
+methods available.

@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import psycopg
 
-from app.db.models.video import Video
+from app.db.models.video import ProtocolGroup, Video
 from app.repositories.analysis_jobs import enqueue_analysis
 from app.services.video_metadata import VideoMetadata
 from app.services.video_storage import StoredVideo
@@ -19,7 +19,7 @@ from app.services.video_storage import StoredVideo
 _VIDEO_COLUMNS = """
     id, title, original_filename, stored_filename, storage_path, uploader_id,
     upload_time, file_size_bytes, mime_type, duration_seconds, width,
-    height, fps, codec, processing_status, metadata_extracted, processing_error
+    height, fps, codec, processing_status, metadata_extracted, processing_error, protocol_group
 """
 
 def _row_to_video(row: dict[str, Any]) -> Video:
@@ -41,6 +41,7 @@ def _row_to_video(row: dict[str, Any]) -> Video:
         processing_status=row["processing_status"],
         metadata_extracted=row["metadata_extracted"],
         processing_error=row["processing_error"],
+        protocol_group=row["protocol_group"],
     )
 
 def find_video_by_content_hash(
@@ -80,6 +81,7 @@ def create_video(
     metadata: VideoMetadata,
     title: str | None = None,
     content_hash: str | None = None,
+    protocol_group: ProtocolGroup = "individual",
 ) -> Video:
     video_id = str(uuid4())
     upload_time = datetime.now(timezone.utc)
@@ -90,10 +92,10 @@ def create_video(
                 id, title, original_filename, stored_filename, storage_path,
                 uploader_id, upload_time, file_size_bytes, mime_type,
                 duration_seconds, width, height, fps, codec, processing_status,
-                metadata_extracted, content_hash, updated_at
+                metadata_extracted, content_hash, updated_at, protocol_group
             )
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                    'QUEUED', TRUE, %s, %s)
+                    'QUEUED', TRUE, %s, %s, %s)
             RETURNING {_VIDEO_COLUMNS}
             """,
             (
@@ -113,6 +115,7 @@ def create_video(
                 metadata.codec,
                 content_hash,
                 upload_time,
+                protocol_group,
             ),
         ).fetchone()
 

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
+
+ProtocolGroup = Literal["shared", "individual"]
 
 
 @dataclass(frozen=True)
@@ -25,3 +28,4 @@ class Video:
     metadata_extracted: bool
 
     processing_error: str | None = None
+    protocol_group: ProtocolGroup = "individual"

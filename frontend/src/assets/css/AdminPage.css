@@ -25,6 +25,7 @@
 
 .admin-nav {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   flex: 1;
 }
@@ -475,11 +476,14 @@
 
 @media (max-width: 700px) {
   .admin-header {
+    flex-wrap: wrap;
     gap: 16px;
     padding: 14px 18px;
   }
 
   .admin-nav {
+    flex-basis: 100%;
+    order: 1;
     gap: 4px;
   }
 

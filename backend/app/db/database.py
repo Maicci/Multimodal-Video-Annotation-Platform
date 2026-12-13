@@ -168,6 +168,10 @@ class Database:
 
             connection.execute("ALTER TABLE videos ADD COLUMN IF NOT EXISTS processing_error TEXT")
             connection.execute("ALTER TABLE video_assignments ADD COLUMN IF NOT EXISTS workflow_version INTEGER NOT NULL DEFAULT 0")
+            connection.execute(
+                "ALTER TABLE video_assignments ADD COLUMN IF NOT EXISTS annotation_round "
+                "INTEGER NOT NULL DEFAULT 1 CHECK (annotation_round > 0)"
+            )
             connection.execute("ALTER TABLE video_assignments DROP CONSTRAINT IF EXISTS video_assignments_status_check")
             connection.execute("ALTER TABLE video_assignments ADD CONSTRAINT video_assignments_status_check CHECK (status IN ('not_started', 'in_progress', 'completed', 'submitted', 'returned', 'approved', 'skipped'))")
             connection.execute("""

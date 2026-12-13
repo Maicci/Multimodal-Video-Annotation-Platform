@@ -23,7 +23,8 @@ from app.repositories.video_repository import (
     find_video_by_content_hash,
     list_videos,
 )
-from app.schemas.video import VideoListItem, VideoUploadResponse
+from app.db.models.video import ProtocolGroup
+from app.schemas.video import VideoListItem, VideoProtocol, VideoUploadResponse
 from app.services.video_metadata import (
     InvalidVideoError,
     VideoMetadataError,
@@ -77,6 +78,7 @@ def list_all_videos(
             id=UUID(v.id),
             title=v.title,
             filename=v.original_filename,
+            protocol_group=v.protocol_group,
             size_bytes=v.file_size_bytes,
             status=v.processing_status,
             uploaded_at=v.upload_time,
@@ -91,6 +93,20 @@ def list_all_videos(
         )
         for v in videos
     ]
+
+@router.patch("/{video_id}/protocol-group", response_model=None)
+def set_protocol_group(video_id: UUID, payload: VideoProtocol, connection: Connection, user: CurrentUser) -> Response:
+    if user["role"] != "administrator":
+        return _error(403, "Administrator role required")
+    with connection:
+        updated = connection.execute(
+            "UPDATE videos SET protocol_group = %s, updated_at = CURRENT_TIMESTAMP WHERE id = %s",
+            (payload.protocol_group, video_id),
+        )
+        if not updated.rowcount:
+            return _error(404, "Video not found")
+    return Response(status_code=204)
+
 
 @router.delete(
     "/{video_id}",
@@ -148,6 +164,7 @@ def upload_video(
     user: CurrentUser,
     settings: Annotated[Settings, Depends(get_settings)],
     title: Annotated[str | None, Form()] = None,
+    protocol_group: Annotated[ProtocolGroup, Form()] = "individual",
 ) -> VideoUploadResponse | JSONResponse:
 
     if user["role"] != "administrator":
@@ -232,6 +249,7 @@ def upload_video(
             stored_video=stored_video,
             metadata=metadata,
             content_hash=content_hash,
+            protocol_group=protocol_group,
         )
     except psycopg.Error:
         remove_stored_video(stored_video)

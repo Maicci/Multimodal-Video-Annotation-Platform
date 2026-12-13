@@ -79,8 +79,9 @@ def submit_work(video_id, connection, user, payload, resubmit=False):
         for segment in segments:
             timing = resolve_segment(video, SegmentInput(**segment), stored=True, timeline=timeline)
             normalized.append({**segment, **timing.model_dump()})
+        snapshot = {"segments": normalized, "summary": summary["summary"], "summary_version": summary["version"]}
         return record_event(connection, assignment, user, "resubmitted" if resubmit else "submitted",
-                            "submitted", payload, {"segments": normalized, "summary": summary["summary"]})
+                            "submitted", payload, snapshot)
 
 
 @router.post("/api/videos/{video_id}/annotation-session/submit")

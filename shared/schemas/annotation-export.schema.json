@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Bulk research annotation export 1.1",
+  "type": "object",
+  "required": ["export_version", "generated_at", "revision", "videos"],
+  "properties": {
+    "export_version": { "const": "1.1" },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "revision": { "enum": ["current", "submitted"] },
+    "videos": { "type": "array", "items": { "$ref": "#/$defs/video" } }
+  },
+  "$defs": {
+    "id": { "type": "string", "format": "uuid" },
+    "video": {
+      "type": "object",
+      "required": [
+        "id", "source_filename", "protocol_group", "duration_seconds",
+        "frame_count", "is_vfr", "human_annotations", "automatic_outputs"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "source_filename": { "type": "string", "minLength": 1 },
+        "protocol_group": { "enum": ["shared", "individual"] },
+        "duration_seconds": { "type": ["number", "null"], "minimum": 0 },
+        "frame_count": { "type": ["integer", "null"], "minimum": 0 },
+        "is_vfr": { "type": ["boolean", "null"] },
+        "human_annotations": { "type": "array", "items": { "$ref": "#/$defs/contributor" } },
+        "automatic_outputs": { "$ref": "#/$defs/automatic_outputs" }
+      }
+    },
+    "contributor": {
+      "type": "object",
+      "required": [
+        "annotator_id", "annotator_name", "annotation_round", "status",
+        "submission_version", "segments", "video_summaries"
+      ],
+      "properties": {
+        "annotator_id": { "$ref": "#/$defs/id" },
+        "annotator_name": { "type": "string" },
+        "annotation_round": { "type": "integer", "minimum": 1 },
+        "status": {
+          "enum": ["not_started", "in_progress", "completed", "submitted", "returned", "approved", "skipped", null]
+        },
+        "submission_version": { "type": ["integer", "null"], "minimum": 1 },
+        "segments": { "type": "array", "items": { "$ref": "#/$defs/segment" } },
+        "video_summaries": {
+          "type": "array", "maxItems": 1,
+          "items": {
+            "type": "object", "required": ["summary", "version"],
+            "properties": {
+              "summary": { "type": "string" },
+              "version": { "type": ["integer", "null"], "minimum": 1 }
+            }
+          }
+        }
+      }
+    },
+    "segment": {
+      "type": "object",
+      "required": [
+        "id", "title", "start_frame", "end_frame", "start_time", "end_time",
+        "video_description", "audio_description"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "type": "string" },
+        "start_frame": { "type": ["integer", "null"], "minimum": 0 },
+        "end_frame": { "type": ["integer", "null"], "minimum": 1 },
+        "start_time": { "type": "number", "minimum": 0 },
+        "end_time": { "type": "number", "exclusiveMinimum": 0 },
+        "video_description": { "type": "string" },
+        "audio_description": { "type": "string" }
+      }
+    },
+    "automatic_outputs": {
+      "description": "Absent results are null. Integrated jobs are keyed by job type. A standalone transcript or summary can retain its original unwrapped result structure.",
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object", "minProperties": 1, "additionalProperties": false,
+          "properties": {
+            "multimodal": { "type": "object" },
+            "transcription": { "type": "object" },
+            "automatic_summary": { "type": "object" }
+          }
+        },
+        {
+          "type": "object", "required": ["segments"],
+          "properties": { "segments": { "type": "array" } }
+        },
+        {
+          "type": "object", "required": ["traditional", "llm"],
+          "properties": { "traditional": { "type": "object" }, "llm": { "type": "object" } }
+        }
+      ]
+    }
+  }
+}

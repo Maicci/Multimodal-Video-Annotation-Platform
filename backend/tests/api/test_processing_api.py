@@ -2,12 +2,14 @@ import json
 from pathlib import Path
 from unittest.mock import Mock
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
 from app.core.config import Settings
 from app.db.database import Database
 from app.main import create_app
+from app.services.automatic_summary import run_automatic_summary
 from app.services.transcription import recover_interrupted_jobs
 from app.services.video_metadata import VideoMetadata
 from app.services.video_storage import analysis_directory
@@ -17,7 +19,9 @@ from app.services.video_storage import analysis_directory
 def setup(test_database_url, tmp_path: Path, monkeypatch):
     monkeypatch.setattr("app.api.routes.videos.extract_video_metadata", Mock(return_value=VideoMetadata(
         duration_seconds=2, width=160, height=90, fps=10, codec="h264")))
-    def process(video_id, database_url, *args):
+    def process(video_id, database_url, video_path, timeline_path, thumbnails_dir):
+        Path(timeline_path).parent.mkdir(parents=True, exist_ok=True)
+        np.save(timeline_path, np.arange(20) / 10)
         with Database(database_url).connect() as connection:
             connection.execute("UPDATE videos SET processing_status = 'COMPLETED' WHERE id = %s", (video_id,))
     monkeypatch.setattr("app.api.routes.videos.process_video", process)
@@ -107,7 +111,7 @@ def test_duplicate_jobs_and_restart_recovery(setup, monkeypatch):
     assert "restart" in job["error"]
 
 
-def test_partial_analysis_reuses_whisper_and_exports_each_job_type(setup, monkeypatch):
+def test_partial_analysis_reuses_whisper_and_exports_each_job_type(setup, monkeypatch, export_schema):
     client, headers, video_id, database = setup
     video_url = f"/api/videos/{video_id}"
     legacy = {"model": "tiny", "segments": [{"start_seconds": 0, "end_seconds": 1, "text": "Earlier."}]}
@@ -117,7 +121,11 @@ def test_partial_analysis_reuses_whisper_and_exports_each_job_type(setup, monkey
     old_job = client.post(f"{video_url}/transcription", headers=headers).json()
     old_transcript = client.get(f"/api/processing/jobs/{old_job['id']}/transcript", headers=headers)
     assert old_transcript.json()["result"] == legacy
-    assert client.get("/api/exports/json", headers=headers).json()["videos"][0]["automatic_outputs"] == legacy
+    legacy_export = client.get("/api/exports/json", headers=headers)
+    assert legacy_export.status_code == 200
+    legacy_payload = json.loads(legacy_export.content)
+    export_schema.validate(legacy_payload)
+    assert legacy_payload["videos"][0]["automatic_outputs"] == legacy
 
     queued = client.post(f"{video_url}/analysis", headers=headers)
     assert queued.status_code == 202
@@ -158,11 +166,14 @@ def test_partial_analysis_reuses_whisper_and_exports_each_job_type(setup, monkey
     result = client.get(summary_url, headers=headers).json()["result"]
     assert result["traditional"]["summary"] == "From analysis."
     assert result["source_job_id"] == analysis_id
+    assert (result["source_job_type"], result["source_model"], result["source_language"]) == ("multimodal", "tiny", "en")
     assert client.get(f"{summary_url}/transcript", headers=headers).status_code == 404
 
     exported = client.get("/api/exports/json", headers=headers)
     assert exported.status_code == 200
-    assert exported.json()["videos"][0]["automatic_outputs"] == {
+    streamed_payload = json.loads(exported.content)
+    export_schema.validate(streamed_payload)
+    assert streamed_payload["videos"][0]["automatic_outputs"] == {
         "multimodal": full, "transcription": legacy, "automatic_summary": result,
     }
     assert "From analysis." not in client.get("/api/exports/csv", headers=headers).text
@@ -182,3 +193,74 @@ def test_no_audio_stage_does_not_queue_whisper_or_summarize(setup):
     assert (view["status"], view["result"], view["error"]) == ("FAILED", None, "No audio stream")
     assert client.post(f"{video_url}/transcription", headers=headers).status_code == 409
     assert client.post(f"{video_url}/automatic-summary", headers=headers).status_code == 409
+
+
+def test_summary_requires_at_least_one_nonblank_transcript_segment(setup, monkeypatch):
+    client, headers, video_id, _ = setup
+    video_url = f"/api/videos/{video_id}"
+    monkeypatch.setattr("app.services.transcription.transcribe", Mock(return_value={
+        "segments": [{"text": " \t\n"}, {"text": ""}, {"text": "..."}],
+    }))
+    assert client.post(f"{video_url}/transcription", headers=headers).status_code == 202
+    assert client.post(f"{video_url}/automatic-summary", headers=headers).status_code == 409
+
+
+@pytest.mark.parametrize("provider_enabled", [False, True])
+def test_queued_summary_preserves_source_and_human_exports(setup, monkeypatch, export_schema, provider_enabled):
+    client, headers, video_id, database = setup
+    video_url = f"/api/videos/{video_id}"
+    if provider_enabled:
+        monkeypatch.setenv("LLM_SUMMARY_ENDPOINT", "http://summary.test")
+        monkeypatch.setenv("LLM_SUMMARY_MODEL", "test-model")
+    else:
+        monkeypatch.delenv("LLM_SUMMARY_ENDPOINT", raising=False)
+    transport = Mock()
+    transport.open.side_effect = TimeoutError("test provider timeout")
+    monkeypatch.setattr("urllib.request.build_opener", Mock(return_value=transport))
+
+    segment = client.post(f"{video_url}/segments", headers=headers, json={
+        "title": "Opening", "start_time": 0, "end_time": 1,
+        "description": "Human visual description", "audio_description": "Human audio description",
+    })
+    assert segment.status_code == 201
+    assert client.put(f"{video_url}/summary", headers=headers, json={"summary": "Human account."}).status_code == 200
+    human_csv = client.get("/api/exports/csv", headers=headers).text
+    human_json = client.get("/api/exports/json", headers=headers).json()["videos"][0]["human_annotations"]
+    assert "Human visual description" in human_csv
+    assert human_json[0]["video_summaries"][0]["summary"] == "Human account."
+
+    transcripts = [{
+        "model": model, "language": "en", "segments": [{"start_seconds": 0, "end_seconds": 1, "text": speech}],
+    } for model, speech in [("first-model", "We discuss research."), ("later-model", "A different transcript.")]]
+    monkeypatch.setattr("app.services.transcription.transcribe", Mock(side_effect=transcripts))
+    source = client.post(f"{video_url}/transcription", headers=headers).json()
+    # Hold the queued job until a newer transcription has completed.
+    monkeypatch.setattr("app.api.routes.processing.run_automatic_summary", Mock())
+    queued = client.post(f"{video_url}/automatic-summary", headers=headers)
+    assert queued.status_code == 202
+    job = queued.json()
+    assert job["source_job_id"] == source["id"]
+    assert client.post(f"{video_url}/automatic-summary", headers=headers).status_code == 409
+    newer = client.post(f"{video_url}/transcription", headers=headers)
+    assert newer.status_code == 202 and newer.json()["id"] != source["id"]
+
+    run_automatic_summary(database.database_url, job["id"])
+    finished = client.get(f"/api/processing/jobs/{job['id']}", headers=headers).json()
+    assert finished["status"] == "COMPLETED"
+    result = finished["result"]
+    assert (result["job_id"], result["source_job_id"], result["source_job_type"]) == (job["id"], source["id"], "transcription")
+    assert (result["source_model"], result["source_language"]) == ("first-model", "en")
+    assert result["traditional"]["summary"] == "We discuss research."
+    assert result["traditional"]["status"] == result["traditional_abstractive"]["status"] == "completed"
+    for method in ("llm", "llm_extractive"):
+        assert result[method]["status"] == "failed"
+        assert result[method]["summary"] is None
+    assert transport.open.call_count == (2 if provider_enabled else 0)
+
+    payload = client.get("/api/exports/json", headers=headers).json()
+    export_schema.validate(payload)
+    video = payload["videos"][0]
+    assert video["human_annotations"] == human_json
+    assert video["automatic_outputs"]["automatic_summary"] == result
+    assert video["automatic_outputs"]["transcription"] == transcripts[1]
+    assert client.get("/api/exports/csv", headers=headers).text == human_csv

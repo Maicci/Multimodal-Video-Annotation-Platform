@@ -17,11 +17,14 @@ def build_csv(segment_rows: Iterable[dict]) -> str:
         "video_id", "source_filename", "annotator_id", "annotator_name",
         "segment_id", "segment_title", "start_frame", "end_frame",
         "start_time", "end_time", "video_description", "audio_description",
+        "protocol_group", "annotation_round", "submission_version", "status",
     ]
     output = io.StringIO(newline="")
     writer = csv.DictWriter(output, fieldnames=fields, extrasaction="ignore")
     writer.writeheader()
     for row in segment_rows:
+        if row["segment_id"] is None:
+            continue
         writer.writerow({
             "video_id": str(row["video_id"]),
             "source_filename": row["source_filename"],
@@ -35,6 +38,10 @@ def build_csv(segment_rows: Iterable[dict]) -> str:
             "end_time": row["end_time"],
             "video_description": row["description"],
             "audio_description": row["audio_description"],
+            "protocol_group": row["protocol_group"],
+            "annotation_round": row["annotation_round"],
+            "submission_version": row["submission_version"],
+            "status": row["status"],
         })
     return output.getvalue()
 
@@ -45,17 +52,23 @@ def build_json_export(
     processing_rows: Iterable[dict],
 ) -> dict:
     """Group human annotations by video and annotator; keep automatic output separate."""
-    humans: dict[str, dict[str, dict]] = {}
+    humans: dict[str, dict[tuple[str, int], dict]] = {}
     for row in human_rows:
         video_id = str(row["video_id"])
         annotator_id = str(row["annotator_id"])
         video = humans.setdefault(video_id, {})
-        annotator = video.setdefault(annotator_id, {
+        annotator = video.setdefault((annotator_id, row["annotation_round"]), {
             "annotator_id": annotator_id,
             "annotator_name": row["annotator_name"],
+            "annotation_round": row["annotation_round"],
+            "submission_version": row["submission_version"],
+            "status": row["status"],
             "segments": [],
-            "video_summaries": [],
+            "video_summaries": ([{"summary": row["summary"], "version": row["summary_version"]}]
+                               if row["summary"] else []),
         })
+        if row["segment_id"] is None:
+            continue
         annotator["segments"].append({
             "id": str(row["segment_id"]),
             "title": row["segment_title"],
@@ -66,11 +79,6 @@ def build_json_export(
             "video_description": row["description"],
             "audio_description": row["audio_description"],
         })
-        if row["summary"]:
-            annotator["video_summaries"].append({
-                "summary": row["summary"],
-                "version": row["summary_version"],
-            })
 
     automatic: dict[str, dict] = {}
     for row in processing_rows:
@@ -86,6 +94,7 @@ def build_json_export(
         result_videos.append({
             "id": video_id,
             "source_filename": video["source_filename"],
+            "protocol_group": video["protocol_group"],
             "duration_seconds": video["duration_seconds"],
             "frame_count": video["frame_count"],
             "is_vfr": video["is_vfr"],
@@ -94,7 +103,7 @@ def build_json_export(
         })
 
     return {
-        "export_version": "1.0",
+        "export_version": "1.1",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "videos": result_videos,
     }

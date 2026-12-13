@@ -175,6 +175,28 @@ def test_upload_uses_given_title(
     assert row["original_filename"] == "sample.mp4"
 
 
+def test_admin_sets_study_group_on_upload_and_changes_existing_video(client, monkeypatch):
+    _patch_upload_dependencies(monkeypatch)
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    response = client.post("/api/videos/upload", headers=headers,
+        files={"upload": ("shared.mp4", VIDEO_BYTES, "video/mp4")}, data={"protocol_group": "shared"})
+    assert response.status_code == 201
+    video_id = response.json()["id"]
+    assert client.get("/api/videos", headers=headers).json()[0]["protocol_group"] == "shared"
+    path = f"/api/videos/{video_id}/protocol-group"
+    assert client.patch(path, json={"protocol_group": "individual"}).status_code == 401
+    reviewer = {"email": "study-reviewer@example.com", "password": "test-reviewer-password"}
+    assert client.post("/api/users", headers=headers, json={
+        **reviewer, "full_name": "Study reviewer", "role": "reviewer",
+    }).status_code == 201
+    reviewer_token = client.post("/api/auth/login", json=reviewer).json()["access_token"]
+    assert client.patch(path, headers={"Authorization": f"Bearer {reviewer_token}"},
+                        json={"protocol_group": "individual"}).status_code == 403
+    assert client.patch(path, headers=headers, json={"protocol_group": "unknown"}).status_code == 422
+    assert client.patch(path, headers=headers, json={"protocol_group": "individual"}).status_code == 204
+    assert _video_row(client, video_id)["protocol_group"] == "individual"
+
+
 def test_upload_title_defaults_to_filename(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

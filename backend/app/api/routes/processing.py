@@ -7,7 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from app.api.dependencies import Connection, CurrentUser
 from app.repositories.analysis_jobs import enqueue_analysis
 from app.services.transcription import run_transcription
-from app.services.automatic_summary import latest_summary_source, run_automatic_summary
+from app.services.automatic_summary import run_automatic_summary, summary_source
 
 router = APIRouter(tags=["processing"])
 
@@ -89,13 +89,15 @@ def start_automatic_summary(video_id: UUID, request: Request, connection: Connec
     try:
         with connection:
             lock_video_for_job(connection, video_id, require_playback=False)
-            if latest_summary_source(connection, video_id) is None:
+            source = summary_source(connection, video_id)
+            if source is None:
                 raise HTTPException(409, "A completed transcript containing speech is required")
             job = connection.execute("""
-                INSERT INTO processing_jobs (id, video_id, job_type, status, model)
-                VALUES (%s, %s, 'automatic_summary', 'QUEUED', 'automatic-summary')
-                RETURNING id, video_id, job_type, status, model, created_at
-            """, (job_id, str(video_id))).fetchone()
+                INSERT INTO processing_jobs (id, video_id, job_type, status, model, result)
+                VALUES (%s, %s, 'automatic_summary', 'QUEUED', 'automatic-summary',
+                        jsonb_build_object('source_job_id', %s::uuid))
+                RETURNING id, video_id, job_type, status, model, created_at, result->>'source_job_id' AS source_job_id
+            """, (job_id, str(video_id), source["id"])).fetchone()
     except psycopg.errors.UniqueViolation:
         raise HTTPException(409, "An automatic summary is already queued or running")
 

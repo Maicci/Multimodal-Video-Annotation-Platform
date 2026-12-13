@@ -48,7 +48,15 @@ All timestamps are seconds from the media start. Each tool has `provider`, `stat
 
 - `pose`: `coordinate_space: normalized_image`; `frames` contain `timestamp_seconds` and `landmarks`. Each landmark has its model index and normalized `x`, `y`, `z`, and `visibility` values. Frames are sampled at up to 2 Hz.
 - `facial_expressions`: MediaPipe Face Landmarker emits timestamped blendshape category and score values at up to 2 Hz when `models/face_landmarker.task` or `MEDIAPIPE_FACE_MODEL` is available.
-- `audio_features`: `feature_set: eGeMAPSv02`, `feature_level: functionals`, `sample_rate_hz`, and `windows`; each window has start/end seconds and a feature-name-to-number `values` object. The current functionals level yields one full-clip window (88 values for the selected configuration).
+- `audio_features`: new analyses summarize openSMILE eGeMAPSv02 low-level
+  descriptors in approximately one-second windows. Each window carries its
+  start/end seconds, a feature-name-to-number `values` object, and the displayed
+  frame range when a frame map is available. The final window follows the
+  decoded sample count. A tail shorter than 100 ms joins the preceding window.
+  Audio shorter than 100 ms is reported as skipped. Previously stored
+  `feature_level: functionals` artifacts retain their 88 whole-clip features.
+  Use the feature level when comparing results across runs. See the
+  [interval retrieval rule](architecture/temporal-alignment.md).
 - `transcripts`: model, language, language probability, and `segments`; each segment has `start_seconds`, `end_seconds`, and `text`.
 - `source_metadata`: filename, duration, dimensions, frame rate, video codec, and optional audio codec/sample rate.
 - `waveform`: sample rate, sample count, 100 ms amplitude buckets, and the persisted waveform artifact path.

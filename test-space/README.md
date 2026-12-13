@@ -83,3 +83,18 @@ Reports, screenshots and failure traces are saved under
 `test-space/artifacts/chromium/`. See the [Sprint 2 acceptance report](../docs/sprint2-acceptance.md)
 for the full workflow, synchronization measurements, Firefox command and known
 usability observations.
+
+## Sprint 4 research pilot
+
+The [research acceptance pilot](../docs/sprint4-acceptance.md) uses a generated
+VFR clip and a separate Compose project. The pilot override deliberately fails the
+facial analysis stage and disables external summary providers. Use Docker Compose
+2.24.4 or newer with the `!reset` override support.
+
+```sh
+docker compose -p annotation-sprint4-pilot -f test-space/compose.yaml -f test-space/sprint4-pilot.compose.yaml --profile e2e up --build --attach e2e --abort-on-container-exit --exit-code-from e2e e2e
+```
+
+The pilot writes its report and synthetic research downloads under
+`test-space/artifacts/sprint4-pilot/`. The separate project uses its own database
+and model cache, with no published frontend or backend ports.

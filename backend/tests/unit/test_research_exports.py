@@ -21,6 +21,8 @@ def test_csv_has_one_row_per_segment():
         "annotator_name": "Annotator",
         "segment_id": "segment-1",
         "segment_title": "Opening",
+        "protocol_group": "individual", "annotation_round": 1,
+        "submission_version": None, "status": "in_progress",
         "start_frame": 0,
         "end_frame": 10,
         "start_time": 0.0,
@@ -41,6 +43,7 @@ def test_json_separates_human_and_automatic_outputs():
             "source_filename": "clip.mp4",
             "duration_seconds": 2.0,
             "frame_count": 20,
+            "protocol_group": "individual",
             "is_vfr": False,
         }],
         [{
@@ -49,6 +52,7 @@ def test_json_separates_human_and_automatic_outputs():
             "annotator_name": "Annotator",
             "segment_id": "segment-1",
             "segment_title": "Opening",
+            "annotation_round": 1, "submission_version": None, "status": "in_progress",
             "start_frame": 0,
             "end_frame": 10,
             "start_time": 0.0,
@@ -64,7 +68,7 @@ def test_json_separates_human_and_automatic_outputs():
     video = payload["videos"][0]
     assert video["human_annotations"]
     assert video["automatic_outputs"] == {"transcripts": {"segments": []}}
-    assert payload["export_version"] == "1.0"
+    assert payload["export_version"] == "1.1"
 
 
 def test_agreement_metrics_are_reproducible():
