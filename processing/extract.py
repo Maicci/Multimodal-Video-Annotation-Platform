@@ -16,12 +16,13 @@ def main() -> None:
     parser.add_argument("model")
     parser.add_argument("output", type=Path)
     parser.add_argument("--duration", type=float)
+    parser.add_argument("--retry-from", type=Path, help="Reuse successful stages from this video's previous attempt.")
     args = parser.parse_args()
     timeline = FrameTimeline.load(args.timeline, duration=args.duration)
     result = MultimodalProcessingPipeline(
         args.video_id, args.source, artifact_dir=args.output, timeline=timeline,
         whisper_model=args.model,
-    ).run()
+    ).run(retry_from=args.retry_from)
     # The worker only needs these two sections. Large numeric arrays stay on disk.
     compact = {"transcripts": result["transcripts"], "processing": result["processing"]}
     (args.output / "job.json").write_text(json.dumps(compact, allow_nan=False), encoding="utf-8")

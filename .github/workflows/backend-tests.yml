@@ -4,11 +4,13 @@ on:
   push:
     paths:
       - "backend/**"
+      - "processing/**"
       - "shared/schemas/annotation-export.schema.json"
       - ".github/workflows/backend-tests.yml"
   pull_request:
     paths:
       - "backend/**"
+      - "processing/**"
       - "shared/schemas/annotation-export.schema.json"
       - ".github/workflows/backend-tests.yml"
 

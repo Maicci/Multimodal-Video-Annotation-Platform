@@ -7,6 +7,7 @@ import json
 import logging
 import math
 import os
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -27,6 +28,10 @@ if TYPE_CHECKING:
 BASE_DIR = Path(__file__).resolve().parents[1]
 POSE_MODEL_PATH = Path(os.getenv('MEDIAPIPE_POSE_MODEL', BASE_DIR / 'models/pose_landmarker_lite.task'))
 FACIAL_EXPRESSION_MODEL_PATH = Path(os.getenv('MEDIAPIPE_FACE_MODEL', BASE_DIR / 'models/face_landmarker.task'))
+STAGE_RECORDS = {
+    'waveform': 'points', 'pose': 'frames', 'gestures': 'events',
+    'facial_expressions': 'frames', 'audio_features': 'windows', 'transcripts': 'segments',
+}
 
 
 @dataclass
@@ -51,7 +56,63 @@ class MultimodalProcessingPipeline:
         self.whisper_model = whisper_model or os.getenv('WHISPER_MODEL', 'tiny.en')
         self.status = ProcessingStatus(video_id=video_id, status='Queued', message='Pipeline initialized')
 
-    def run(self) -> Dict[str, Any]:
+    def _retained_stages(self, directory: Path, duration: float) -> dict[str, dict]:
+        if directory.resolve() == self.artifact_dir.resolve():
+            raise ValueError('Retry output requires its own artifact directory.')
+        with (directory / 'processing.json').open(encoding='utf-8') as source:
+            previous = json.load(source)
+        if not isinstance(previous, dict) or previous.get('video_id') != self.video_id:
+            raise ValueError('Retry source does not match this video.')
+        processing = previous.get('processing')
+        if not isinstance(processing, dict) or not isinstance(processing.get('stage_summary'), dict):
+            raise ValueError('Retry source is missing its stage summary.')
+        prior_errors = processing.get('errors')
+        if not isinstance(prior_errors, list) or not all(isinstance(error, str) for error in prior_errors):
+            raise ValueError('Retry source is missing its processing errors.')
+        retained = {}
+        for name, records_key in STAGE_RECORDS.items():
+            stage = previous.get(name)
+            if not isinstance(stage, dict):
+                raise ValueError(f'Retry source is missing the {name} stage.')
+            status = stage.get('status')
+            if (status not in ('completed', 'skipped', 'failed', 'unavailable')
+                    or status != processing['stage_summary'].get(name)):
+                raise ValueError(f'Retry source has an invalid {name} status.')
+            if status in ('failed', 'unavailable'):
+                continue
+            elapsed = stage.get('duration_seconds')
+            if type(elapsed) not in (int, float) or not math.isfinite(elapsed) or elapsed < 0:
+                raise ValueError(f'Retry source has an invalid {name} duration.')
+            if status == 'completed':
+                records = stage.get(records_key)
+                if not isinstance(records, list) or not all(isinstance(row, dict) for row in records):
+                    raise ValueError(f'Retry source is missing the completed {name} records.')
+                # Alignment errors can fail the job even when the tool itself succeeded.
+                timing_errors = validate_modality_timeline({name: stage}, duration)
+                if any(error not in prior_errors for error in timing_errors):
+                    raise ValueError(f'Retry source contains inconsistent {name} timestamps.')
+                if timing_errors:
+                    continue
+            retained[name] = stage
+        if 'pose' not in retained and retained.get('gestures', {}).get('status') == 'skipped':
+            del retained['gestures']
+        if len(retained) == len(STAGE_RECORDS):
+            raise ValueError('Retry source has no failed stages.')
+        waveform = retained.get('waveform')
+        if waveform and waveform['status'] == 'completed':
+            if waveform.get('artifact') != self.artifact_prefix + 'waveform.json':
+                raise ValueError('Retry source is missing the completed waveform reference.')
+            # Only open the known artifact filename. Keep the original file bytes.
+            with (directory / 'waveform.json').open('rb') as source:
+                if json.load(source) != waveform:
+                    raise ValueError('Retry waveform does not match its saved result.')
+                source.seek(0)
+                self.artifact_dir.mkdir(parents=True, exist_ok=True)
+                with (self.artifact_dir / 'waveform.json').open('wb') as destination:
+                    shutil.copyfileobj(source, destination)
+        return retained
+
+    def run(self, *, retry_from: Path | None = None) -> Dict[str, Any]:
         if not self.source_path.is_file():
             raise FileNotFoundError(f'Media file does not exist: {self.source_path}')
 
@@ -62,11 +123,13 @@ class MultimodalProcessingPipeline:
         audio_present = metadata['audio'] is not None
         if self.timeline is not None:
             metadata['duration_seconds'] = self.timeline.end_time
+        duration_seconds = float(metadata.get('duration_seconds', 0.0))
+        retained = self._retained_stages(retry_from, duration_seconds) if retry_from is not None else {}
         visual_args = (self.source_path,) if self.timeline is None else (self.source_path, self.timeline)
         with tempfile.TemporaryDirectory(prefix='multimodal-') as temp_dir:
             audio_path = Path(temp_dir) / 'audio.wav'
             audio_error = None
-            if audio_present:
+            if audio_present and not all(name in retained for name in ('waveform', 'audio_features', 'transcripts')):
                 try:
                     self._extract_audio(audio_path)
                 except (OSError, subprocess.SubprocessError):
@@ -80,50 +143,47 @@ class MultimodalProcessingPipeline:
                             'duration_seconds': 0.0}
                 return self._timed_tool(name, lambda: action(audio_path))
 
-            waveform = audio_stage('waveform', 'FFmpeg waveform', self._generate_waveform)
-            if waveform.get('status') == 'completed':
+            waveform = retained.get('waveform') or audio_stage('waveform', 'FFmpeg waveform', self._generate_waveform)
+            if 'waveform' not in retained and waveform.get('status') == 'completed':
                 waveform['artifact'] = self.artifact_prefix + 'waveform.json'
                 self._write_json_artifact(self.artifact_dir / 'waveform.json', waveform)
-            pose = self._timed_tool('mediapipe_pose', lambda: self._run_pose(*visual_args))
-            gestures = self._timed_tool(
+            pose = retained.get('pose') or self._timed_tool('mediapipe_pose', lambda: self._run_pose(*visual_args))
+            gestures = retained.get('gestures') or self._timed_tool(
                 'pose_gestures',
                 lambda: self._derive_gestures(pose),
             )
-            facial_expressions = self._timed_tool(
+            facial_expressions = retained.get('facial_expressions') or self._timed_tool(
                 'mediapipe_face',
                 lambda: self._run_facial_expressions(*visual_args),
             )
-            audio_features = audio_stage('opensmile', 'openSMILE', self._run_opensmile)
-            transcripts = audio_stage('whisper', 'faster-whisper', self._run_whisper)
-            duration_seconds = float(metadata.get('duration_seconds', 0.0))
-            if transcripts.get('status') == 'completed' and duration_seconds > 0:
+            audio_features = retained.get('audio_features') or audio_stage('opensmile', 'openSMILE', self._run_opensmile)
+            transcripts = retained.get('transcripts') or audio_stage('whisper', 'faster-whisper', self._run_whisper)
+            if 'transcripts' not in retained and transcripts.get('status') == 'completed' and duration_seconds > 0:
                 for segment in transcripts.get('segments', []):
                     start = min(duration_seconds, max(0.0, float(segment.get('start_seconds', 0.0))))
                     end = max(start, min(float(segment.get('end_seconds', start)), duration_seconds))
                     segment['start_seconds'] = start
                     segment['end_seconds'] = end
 
-        outputs = (waveform, pose, gestures, facial_expressions, audio_features, transcripts)
+        outputs = {
+            'waveform': waveform, 'pose': pose, 'gestures': gestures, 'facial_expressions': facial_expressions,
+            'audio_features': audio_features, 'transcripts': transcripts,
+        }
         failures = [
             f"{output.get('provider', 'processor')}: {output.get('error', output.get('status'))}"
-            for output in outputs
+            for output in outputs.values()
             if output.get('status') == 'failed'
         ]
         warnings = [
             f"{output.get('provider', 'processor')}: {output.get('error', output.get('reason', output.get('status')))}"
-            for output in outputs
+            for output in outputs.values()
             if output.get('status') in ('unavailable', 'skipped')
         ]
         metadata_path = self.artifact_prefix + 'processing.json'
         result = {
             'video_id': self.video_id,
             'source_metadata': metadata,
-            'waveform': waveform,
-            'pose': pose,
-            'gestures': gestures,
-            'facial_expressions': facial_expressions,
-            'audio_features': audio_features,
-            'transcripts': transcripts,
+            **outputs,
             'timeline_alignment': {
                 'method': 'actual media timestamps in seconds',
                 'time_unit': 'seconds',
@@ -134,12 +194,11 @@ class MultimodalProcessingPipeline:
                 'completed_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
                 'duration_seconds': round(time.perf_counter() - started, 3),
                 'tools': {
-                    'waveform': waveform['duration_seconds'],
-                    'mediapipe_pose': pose['duration_seconds'],
-                    'pose_gestures': gestures['duration_seconds'],
-                    'mediapipe_face': facial_expressions['duration_seconds'],
-                    'opensmile': audio_features['duration_seconds'],
-                    'whisper': transcripts['duration_seconds'],
+                    tool: 0.0 if stage in retained else outputs[stage]['duration_seconds']
+                    for stage, tool in (
+                        ('waveform', 'waveform'), ('pose', 'mediapipe_pose'), ('gestures', 'pose_gestures'),
+                        ('facial_expressions', 'mediapipe_face'), ('audio_features', 'opensmile'), ('transcripts', 'whisper'),
+                    )
                 },
                 'artifacts': {
                     'waveform': waveform.get('artifact'),
@@ -150,14 +209,7 @@ class MultimodalProcessingPipeline:
                 'partial': bool(failures or warnings),
                 'stage_summary': {
                     output_name: output.get('status', 'unknown')
-                    for output_name, output in {
-                        'waveform': waveform,
-                        'pose': pose,
-                        'gestures': gestures,
-                        'facial_expressions': facial_expressions,
-                        'audio_features': audio_features,
-                        'transcripts': transcripts,
-                    }.items()
+                    for output_name, output in outputs.items()
                 },
                 'process_peak_rss_mb': self._peak_rss_mb(),
                 'environment': {
@@ -167,8 +219,10 @@ class MultimodalProcessingPipeline:
                 },
             },
         }
+        if retry_from is not None:
+            result['processing']['reused_stages'] = list(retained)
         if self.timeline is not None:
-            self._align_to_frames(result, self.timeline)
+            self._align_to_frames(result, self.timeline, retained)
         alignment_errors = validate_modality_timeline(result, float(metadata.get('duration_seconds', 0.0)))
         result['processing']['errors'].extend(alignment_errors)
         if alignment_errors:
@@ -180,10 +234,12 @@ class MultimodalProcessingPipeline:
         return result
 
     @staticmethod
-    def _align_to_frames(result: dict, timeline: FrameTimeline) -> None:
+    def _align_to_frames(result: dict, timeline: FrameTimeline, retained: dict | None = None) -> None:
         # Point events identify the displayed frame. Intervals include all
         # displayed frames they overlap, with frame_count as the exclusive EOF.
         for modality, key in (('audio_features', 'windows'), ('transcripts', 'segments')):
+            if retained and modality in retained:
+                continue
             for interval in result[modality].get(key, []):
                 start = interval['start_seconds']
                 end = interval['end_seconds']
