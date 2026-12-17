@@ -7,18 +7,32 @@ from uuid import uuid4
 import psycopg
 
 
-def enqueue_analysis(connection: psycopg.Connection, video_id: str) -> dict[str, Any] | None:
+def enqueue_analysis(connection: psycopg.Connection, video_id: str, *, retry_failed: bool = False) -> dict[str, Any] | None:
     """Insert a worker job in the caller's transaction, or return None if busy.
 
     The upload path commits this row together with playback readiness. The
     unique active-job index also arbitrates concurrent backfill/retry requests.
     """
+    source_id = None
+    model = os.getenv("WHISPER_MODEL", "tiny")
+    if retry_failed:
+        # A later worker failure may have published nothing. Use the same
+        # latest published attempt as the export, including for pre-upgrade jobs.
+        published = connection.execute("""
+            SELECT id, status, model FROM processing_jobs
+            WHERE video_id = %s AND job_type = 'multimodal'
+              AND status IN ('COMPLETED', 'FAILED') AND result IS NOT NULL
+            ORDER BY created_at DESC, id DESC LIMIT 1
+        """, (video_id,)).fetchone()
+        if published and published["status"] == "FAILED":
+            source_id = published["id"]
+            model = published["model"]
     return connection.execute("""
-        INSERT INTO processing_jobs (id, video_id, job_type, status, model)
-        VALUES (%s, %s, 'multimodal', 'QUEUED', %s)
+        INSERT INTO processing_jobs (id, video_id, job_type, status, model, retry_of_job_id)
+        VALUES (%s, %s, 'multimodal', 'QUEUED', %s, %s)
         ON CONFLICT DO NOTHING
-        RETURNING id, video_id, job_type, status, model, created_at
-    """, (uuid4(), video_id, os.getenv("WHISPER_MODEL", "tiny"))).fetchone()
+        RETURNING id, video_id, job_type, status, model, created_at, retry_of_job_id
+    """, (uuid4(), video_id, model, source_id)).fetchone()
 
 
 def admin_job_statuses(connection: psycopg.Connection) -> tuple[dict, dict]:

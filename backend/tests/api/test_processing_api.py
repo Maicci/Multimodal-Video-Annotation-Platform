@@ -111,6 +111,47 @@ def test_duplicate_jobs_and_restart_recovery(setup, monkeypatch):
     assert "restart" in job["error"]
 
 
+@pytest.mark.parametrize("has_partial_result", [True, False], ids=["published-partial", "no-output"])
+def test_retry_without_new_output_keeps_last_published_source(setup, monkeypatch, has_partial_result):
+    client, headers, video_id, database = setup
+
+    def enqueue():
+        response = client.post(f"/api/videos/{video_id}/analysis", headers=headers)
+        assert response.status_code == 202, response.text
+        return response.json()
+
+    def fail(job_id, result=None):
+        with database.connect() as connection:
+            connection.execute("""
+                UPDATE processing_jobs SET status = 'FAILED', finished_at = CURRENT_TIMESTAMP,
+                    result = %s WHERE id = %s
+            """, (result, job_id))
+
+    monkeypatch.setenv("WHISPER_MODEL", "original-model")
+    first = enqueue()
+    assert first["retry_of_job_id"] is None
+    partial = Jsonb({"processing": {"status": "Failed", "partial": True},
+                     "transcripts": {"status": "completed", "segments": []}})
+    fail(first["id"], partial if has_partial_result else None)
+
+    monkeypatch.setenv("WHISPER_MODEL", "new-default-model")
+    retry = enqueue()
+    expected_source = first["id"] if has_partial_result else None
+    expected_model = "original-model" if has_partial_result else "new-default-model"
+    assert (retry["retry_of_job_id"], retry["model"]) == (expected_source, expected_model)
+    fail(retry["id"])  # Worker failed before it could publish anything.
+    # Pre-upgrade attempts have no source pointer, even if an earlier job
+    # published successful stages. Recovery must also work for that history.
+    with database.connect() as connection:
+        connection.execute("UPDATE processing_jobs SET retry_of_job_id = NULL WHERE id = %s", (retry["id"],))
+
+    following = enqueue()
+    assert following["id"] not in (first["id"], retry["id"])
+    saved = client.get(f"/api/processing/jobs/{following['id']}", headers=headers)
+    assert saved.status_code == 200, saved.text
+    assert (saved.json()["retry_of_job_id"], saved.json()["model"]) == (expected_source, expected_model)
+
+
 def test_partial_analysis_reuses_whisper_and_exports_each_job_type(setup, monkeypatch, export_schema):
     client, headers, video_id, database = setup
     video_url = f"/api/videos/{video_id}"

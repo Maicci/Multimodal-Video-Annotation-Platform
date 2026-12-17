@@ -152,6 +152,93 @@ def test_partial_failure_is_reported_without_discarding_other_outputs(tmp_path, 
     assert result['processing']['errors']
 
 
+@pytest.fixture
+def failed_face_attempt(tmp_path, monkeypatch):
+    source = tmp_path / 'retry.mp4'
+    source.touch()
+    probe = {'filename': source.name, 'duration_seconds': 1.0, 'audio': {'codec': 'pcm_s16le'}}
+    monkeypatch.setattr(MultimodalProcessingPipeline, '_probe_media', lambda self: probe)
+    monkeypatch.setattr(MultimodalProcessingPipeline, '_tool_version', staticmethod(lambda _: 'test version'))
+    first = MultimodalProcessingPipeline('video-test', source, artifact_dir=tmp_path / 'first')
+    monkeypatch.setattr(first, '_extract_audio', lambda path: write_acoustic_samples(path, [0, 512, 2048]))
+    monkeypatch.setattr(first, '_run_opensmile', lambda _: {'status': 'skipped', 'reason': 'Short audio'})
+    monkeypatch.setattr(first, '_run_whisper', lambda _: {
+        'status': 'completed', 'segments': [{'start_seconds': 0.1, 'end_seconds': 0.9, 'text': 'Original.'}],
+    })
+    monkeypatch.setattr(first, '_run_pose', lambda _: {'status': 'completed', 'frames': []})
+    monkeypatch.setattr(first, '_run_facial_expressions', lambda _: {
+        'status': 'failed', 'provider': 'face', 'error': 'Face model failed.',
+    })
+    prior = first.run()
+    retry = MultimodalProcessingPipeline(first.video_id, source, artifact_dir=tmp_path / 'retry')
+    # Fail the test even for calls wrapped by _timed_tool's Exception handler.
+    for action in ('_extract_audio', '_generate_waveform', '_run_whisper', '_run_opensmile', '_run_pose', '_derive_gestures'):
+        monkeypatch.setattr(retry, action, lambda *args: pytest.fail('A retained stage ran again'))
+    return first.artifact_dir, prior, retry
+
+
+def test_retry_runs_only_failed_face_and_preserves_waveform_bytes(failed_face_attempt, monkeypatch):
+    directory, prior, retry = failed_face_attempt
+    waveform_bytes = json.dumps(prior['waveform'], indent=2).encode()
+    (directory / 'waveform.json').write_bytes(waveform_bytes)
+    face = Mock(return_value={'status': 'completed', 'provider': 'face', 'frames': []})
+    monkeypatch.setattr(retry, '_run_facial_expressions', face)
+    result = retry.run(retry_from=directory)
+    face.assert_called_once_with(retry.source_path)
+    assert result['processing']['status'] == 'Completed'
+    assert result['processing']['errors'] == []
+    assert result['processing']['warnings'] == ['processor: Short audio']
+    retained = {'pose', 'gestures', 'waveform', 'audio_features', 'transcripts'}
+    assert set(result['processing']['reused_stages']) == retained
+    for stage in retained:
+        assert result[stage] == prior[stage]
+    assert (retry.artifact_dir / 'waveform.json').read_bytes() == waveform_bytes
+    assert json.loads((directory / 'processing.json').read_text()) == prior
+
+
+def test_retry_runs_failed_pose_and_skipped_gesture_dependency(failed_face_attempt, monkeypatch):
+    directory, prior, retry = failed_face_attempt
+    prior['pose'] = {'status': 'failed', 'error': 'Pose failed.'}
+    prior['gestures'] = {'status': 'skipped', 'reason': 'Pose landmarks are unavailable', 'duration_seconds': 0.0}
+    prior['processing']['stage_summary'].update(pose='failed', gestures='skipped')
+    (directory / 'processing.json').write_text(json.dumps(prior))
+    pose = Mock(return_value={'status': 'completed', 'frames': []})
+    gestures = Mock(return_value={'status': 'completed', 'events': []})
+    monkeypatch.setattr(retry, '_run_pose', pose)
+    monkeypatch.setattr(retry, '_derive_gestures', gestures)
+    monkeypatch.setattr(retry, '_run_facial_expressions', lambda _: prior['facial_expressions'])
+    result = retry.run(retry_from=directory)
+    pose.assert_called_once_with(retry.source_path)
+    gestures.assert_called_once_with(result['pose'])
+    assert result['processing']['stage_summary']['gestures'] == 'completed'
+    assert result['processing']['status'] == 'Failed'
+    assert result['processing']['errors'] == ['face: Face model failed.']
+
+
+@pytest.mark.parametrize('damage', ['video', 'stage', 'stage_status', 'timestamp', 'missing_waveform', 'wrong_waveform', 'missing_result'])
+def test_retry_rejects_mismatched_or_damaged_source(failed_face_attempt, damage):
+    directory, prior, retry = failed_face_attempt
+    processing_file = directory / 'processing.json'
+    if damage == 'video':
+        prior['video_id'] = 'another-video'
+    elif damage == 'stage':
+        del prior['transcripts']['segments']
+    elif damage == 'stage_status':
+        prior['processing']['stage_summary']['pose'] = 'failed'
+    elif damage == 'timestamp':
+        prior['transcripts']['segments'][0]['start_seconds'] = 3
+    elif damage == 'missing_waveform':
+        (directory / 'waveform.json').unlink()
+    elif damage == 'wrong_waveform':
+        (directory / 'waveform.json').write_text('{}')
+    processing_file.write_text(json.dumps(prior))
+    if damage == 'missing_result':
+        processing_file.unlink()
+    with pytest.raises((ValueError, FileNotFoundError)):
+        retry.run(retry_from=directory)
+    assert not (retry.artifact_dir / 'processing.json').exists()
+
+
 def test_modality_timeline_accepts_codec_rounding_tolerance():
     result = {
         'pose': {'frames': []},

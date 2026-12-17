@@ -33,7 +33,7 @@ def start_analysis(video_id: UUID, connection: Connection, user: CurrentUser):
     require_admin(user)
     with connection:
         lock_video_for_job(connection, video_id)
-        job = enqueue_analysis(connection, str(video_id))
+        job = enqueue_analysis(connection, str(video_id), retry_failed=True)
         if job is None:
             raise HTTPException(409, "Analysis or transcription is already queued or running")
         return job

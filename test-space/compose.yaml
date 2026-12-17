@@ -32,6 +32,7 @@ services:
       VIDEO_STORAGE_PATH: /workspace/storage/videos/original
     volumes:
       - ../backend:/workspace/backend
+      - ../processing:/workspace/processing:ro
       - ../shared/schemas:/workspace/shared/schemas:ro
       - test_videos:/workspace/storage/videos
       - whisper_models:/workspace/models

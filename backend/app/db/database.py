@@ -211,6 +211,10 @@ class Database:
                     CHECK (job_type IN ('transcription', 'automatic_summary', 'multimodal'))
             """)
             connection.execute("""
+                ALTER TABLE processing_jobs ADD COLUMN IF NOT EXISTS retry_of_job_id UUID
+                    REFERENCES processing_jobs(id)
+            """)
+            connection.execute("""
                 UPDATE processing_jobs SET job_type = 'automatic_summary'
                 WHERE job_type = 'transcription' AND model = 'automatic-summary'
             """)

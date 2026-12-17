@@ -13,6 +13,7 @@ import time
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+from backend.app.services.video_storage import analysis_directory
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,7 @@ def claim_job(connection):
         )
         UPDATE processing_jobs j SET status = 'RUNNING', started_at = CURRENT_TIMESTAMP
         FROM candidate c WHERE j.id = c.id
-        RETURNING j.id, j.video_id, j.model, c.storage_path, c.timeline_path, c.duration_seconds
+        RETURNING j.id, j.video_id, j.model, j.retry_of_job_id, c.storage_path, c.timeline_path, c.duration_seconds
     """).fetchone()
 
 
@@ -55,6 +56,9 @@ def _extract(job, staging: Path, timeout: int) -> dict:
         raise FileNotFoundError("frame timeline")
     command = [sys.executable, "-m", "processing.extract", str(job["video_id"]),
                job["storage_path"], job["timeline_path"], job["model"], str(staging)]
+    if job["retry_of_job_id"] is not None:
+        source = analysis_directory(job["storage_path"], job["video_id"], job["retry_of_job_id"])
+        command.extend(["--retry-from", str(source)])
     if job["duration_seconds"] is not None:
         command.extend(["--duration", str(job["duration_seconds"])])
     subprocess.run(command, check=True, timeout=timeout)
@@ -84,8 +88,7 @@ def process_job(connection, job, timeout: int) -> None:
     the connection during inference, its private output cannot overwrite the
     replacement worker's result.
     """
-    destination = (Path(job["storage_path"]).parent.parent / "analysis" /
-                   str(job["video_id"]) / str(job["id"]))
+    destination = analysis_directory(job["storage_path"], job["video_id"], job["id"])
     try:
         with tempfile.TemporaryDirectory(prefix="multimodal-job-") as directory:
             staging = Path(directory)

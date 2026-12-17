@@ -18,13 +18,15 @@ The worker claims the oldest queued video, reads its stored timeline and runs Me
 
 The administrator can see analysis progress, open a completed transcript and retry failed analysis. An older prepared upload can be queued using **Run analysis**. The API keeps earlier jobs and usable transcripts, including a transcript that succeeded when another stage failed. Human annotations and summaries stay independent. The administrator's JSON export includes automatic results in `automatic_outputs`. Annotation CSV contains human-authored rows. See the [API guide](api/README.md) for job and export endpoints.
 
+**Retry analysis** creates a new attempt. After a partial failure, it reads the previous attempt's saved results, reruns the failed or unavailable stages, and reuses the successful outputs and waveform. For example, retrying facial analysis preserves the original acoustic measurements and transcript. If pose failed, the worker also retries gesture detection that depended on it. Each attempt has its own files. If a retry fails before publishing, the previous results remain available for export and the next retry.
+
 ### Storage and recovery
 
 PostgreSQL stores job status, timing, stage outcomes and the transcript. The shared video volume stores the full result in `analysis/<video-id>/<job-id>/processing.json` and the extracted `waveform.json` when audio is available. The worker publishes files before committing the terminal job state. Deleting a video also removes its job records and analysis directory. Queued automatic analysis can be cancelled by deleting the video. A running job must finish before deletion.
 
 One worker owns the queue through a PostgreSQL session lock. After the worker stops, its successor requeues interrupted runs and recovers them using the same job ID. Restarting the API preserves pending analysis. Each attempt has a one-hour deadline by default, configurable through the worker's `ML_JOB_TIMEOUT_SECONDS` environment variable. Review failed or skipped stages in the JSON export. The first worker build downloads the versioned MediaPipe models with SHA-256 checksums. The first audio analysis downloads the configured Whisper model (`tiny` by default) into the shared model-cache volume.
 
-Set `WHISPER_MODEL` before starting Compose to choose a different faster-whisper model. The API records the selection when it queues each job, so a restart uses the model originally requested for that run.
+Set `WHISPER_MODEL` before starting Compose to choose a different faster-whisper model. The API records the selection when it queues each job. Restarts and retries of a partial result use the originally selected model. On upgrade, start the API before the worker so startup can add the nullable `processing_jobs.retry_of_job_id` column. Existing jobs and artifacts need no backfill.
 
 ## Standalone example
 

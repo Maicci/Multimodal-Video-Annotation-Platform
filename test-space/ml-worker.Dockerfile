@@ -12,6 +12,6 @@ ADD --checksum=sha256:64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e
 ENV MEDIAPIPE_POSE_MODEL=/opt/mediapipe/pose_landmarker_lite.task \
     MEDIAPIPE_FACE_MODEL=/opt/mediapipe/face_landmarker.task
 
-COPY backend/app/services/frame_timing.py /workspace/backend/app/services/frame_timing.py
+COPY backend/app/services/frame_timing.py backend/app/services/video_storage.py /workspace/backend/app/services/
 COPY processing/*.py /workspace/processing/
 CMD ["python", "-m", "processing.worker"]
