@@ -169,6 +169,33 @@
   background-color: #1a1d24;
 }
 
+.analysis-stages {
+  margin: 6px 0;
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.analysis-stages summary {
+  color: #a7d4ff;
+  cursor: pointer;
+}
+
+.analysis-stages ul {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+}
+
+.analysis-stages li + li {
+  margin-top: 6px;
+}
+
+.analysis-stages .failed,
+.analysis-stages .unavailable {
+  color: #ffb4b4;
+}
+
 /* Generic buttons inside admin sections */
 
 .admin-section button {

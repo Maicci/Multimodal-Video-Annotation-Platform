@@ -3,7 +3,7 @@ import { errorMessage } from "../../api/errorMessage";
 
 const API_URL = import.meta.env.VITE_API_URL || "";
 
-type Role = "annotator" | "administrator";
+type Role = "annotator" | "reviewer" | "administrator";
 
 type PendingUser = {
   id: string;
@@ -193,6 +193,7 @@ export default function PendingUsers() {
 
                 <td>
                   <select
+                    aria-label={`Role for ${user.email}`}
                     value={selectedRoles[user.id] ?? "annotator"}
                     onChange={(event) =>
                       setSelectedRoles((current) => ({
@@ -202,6 +203,7 @@ export default function PendingUsers() {
                     }
                   >
                     <option value="annotator">Annotator</option>
+                    <option value="reviewer">Reviewer</option>
                     <option value="administrator">Administrator</option>
                   </select>
                 </td>

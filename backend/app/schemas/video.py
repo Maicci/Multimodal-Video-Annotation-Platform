@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -18,6 +19,13 @@ class VideoUploadResponse(BaseModel):
     status: str
     duration: float | None
 
+
+class AnalysisStage(BaseModel):
+    status: Literal["completed", "failed", "skipped", "unavailable"]
+    reason: str | None
+    reused: bool
+
+
 class VideoListItem(BaseModel):
     id: UUID
     title: str
@@ -32,6 +40,7 @@ class VideoListItem(BaseModel):
     analysis_status: str | None = None
     analysis_error: str | None = None
     analysis_job_id: UUID | None = None
+    analysis_stages: dict[str, AnalysisStage] | None = None
     transcription_status: str | None = None
     transcription_error: str | None = None
     transcription_job_id: UUID | None = None

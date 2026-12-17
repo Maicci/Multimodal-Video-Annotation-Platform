@@ -2,6 +2,21 @@ import { useState } from "react";
 import { errorMessage } from "../../api/errorMessage";
 import TranscriptViewer from "./TranscriptViewer";
 
+const stageLabels = [
+  ["waveform", "Waveform"],
+  ["pose", "Pose"],
+  ["gestures", "Gestures"],
+  ["facial_expressions", "Facial expressions"],
+  ["audio_features", "Acoustic features"],
+  ["transcripts", "Transcription"],
+] as const;
+
+type AnalysisStage = {
+  status: "completed" | "failed" | "skipped" | "unavailable";
+  reason: string | null;
+  reused: boolean;
+};
+
 export type VideoItem = {
   id: string;
   title: string;
@@ -15,6 +30,7 @@ export type VideoItem = {
   analysis_status?: string | null;
   analysis_error?: string | null;
   analysis_job_id?: string | null;
+  analysis_stages?: Partial<Record<typeof stageLabels[number][0], AnalysisStage>> | null;
   transcription_status?: string | null;
   transcription_error?: string | null;
   transcription_job_id?: string | null;
@@ -64,6 +80,23 @@ function AnalysisCell({ video, onRefresh, onTranscript }: {
     <td headers="automatic-analysis">
       <div>{video.analysis_status || "Not started"}</div>
       {video.analysis_error && <p>{video.analysis_error}</p>}
+      {video.analysis_stages && (
+        <details className="analysis-stages" key={video.analysis_job_id}>
+          <summary>Stage details</summary>
+          <ul>
+            {stageLabels.map(([name, label]) => {
+              const stage = video.analysis_stages?.[name];
+              return stage && (
+                <li key={name}>
+                  <strong>{label}</strong> · <span className={stage.status}>{stage.status}</span>
+                  {stage.reused && " (reused)"}
+                  {stage.reason && <p>{stage.reason}</p>}
+                </li>
+              );
+            })}
+          </ul>
+        </details>
+      )}
       {video.transcription_status && video.transcription_job_id !== video.analysis_job_id && (
         <p>Transcription: {video.transcription_status}</p>
       )}
@@ -146,6 +179,7 @@ function VideoList({ videos, onDelete, onView, onAssign, canManageProcessing, on
                   {v.filename !== v.title && (
                     <small className="video-filename">{v.filename}</small>
                   )}
+                  <small className="video-filename" title={v.id}>ID {v.id.slice(0, 8)}</small>
                 </td>
                 <td>{(v.size_bytes / 1024 / 1024).toFixed(2)} MB</td>
                 <td>

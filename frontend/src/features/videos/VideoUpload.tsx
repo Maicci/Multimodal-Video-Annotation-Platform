@@ -6,12 +6,16 @@ const MAX_FILE_SIZE = 500 * 1024 * 1024;
 
 type Props = { onUploaded: () => void };
 
-function sendUpload(file: File, title: string, group: string, token: string, onProgress: (percent: number) => void): Promise<string> {
+class FilenameConflict extends Error {}
+
+function sendUpload(file: File, title: string, group: string, token: string, keepBoth: boolean,
+  onProgress: (percent: number) => void): Promise<string> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     const formData = new FormData();
     formData.append("upload", file);
     formData.append("protocol_group", group);
+    if (keepBoth) formData.append("filename_action", "keep_both");
     if (title.trim()) formData.append("title", title.trim());
 
     request.upload.onprogress = (event) => {
@@ -20,19 +24,25 @@ function sendUpload(file: File, title: string, group: string, token: string, onP
       }
     };
     request.onerror = () => reject(new Error("Could not reach the server."));
+    request.timeout = 15 * 60 * 1000;
+    request.ontimeout = () => reject(new Error("The upload timed out. Check the video list before retrying."));
     request.onload = () => {
-      let data: { error?: string; filename?: string };
+      let data: { error?: string; filename?: string; code?: string };
       try {
         data = JSON.parse(request.responseText);
       } catch {
         reject(new Error("The server returned an invalid response."));
         return;
       }
-      if (request.status < 200 || request.status >= 300) {
-        reject(new Error(data.error || "Video upload failed."));
+      if (request.status === 409 && data?.code === "filename_conflict") {
+        reject(new FilenameConflict("A different video already uses this filename."));
         return;
       }
-      if (!data.filename) {
+      if (request.status < 200 || request.status >= 300) {
+        reject(new Error(data?.error || "Video upload failed."));
+        return;
+      }
+      if (!data?.filename) {
         reject(new Error("The server did not confirm the uploaded video."));
         return;
       }
@@ -52,11 +62,13 @@ function VideoUpload({ onUploaded }: Props) {
   const [group, setGroup] = useState("individual");
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
+  const [filenameConflict, setFilenameConflict] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
 
   function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
     const selectedFile = event.target.files?.[0];
+    setFilenameConflict(false);
     setFile(null);
     setError("");
     setSuccessMessage("");
@@ -74,7 +86,16 @@ function VideoUpload({ onUploaded }: Props) {
     setFile(selectedFile);
   }
 
-  async function handleUpload() {
+  function clearSelection() {
+    setFile(null);
+    setTitle("");
+    setGroup("individual");
+    setFilenameConflict(false);
+    setError("");
+    if (fileInput.current) fileInput.current.value = "";
+  }
+
+  async function handleUpload(keepBoth = false) {
     if (!file) return;
 
     setIsUploading(true);
@@ -91,14 +112,12 @@ function VideoUpload({ onUploaded }: Props) {
     }
 
     try {
-      const filename = await sendUpload(file, title, group, token, setUploadPercent);
+      const filename = await sendUpload(file, title, group, token, keepBoth, setUploadPercent);
+      clearSelection();
       setSuccessMessage(`Video "${filename}" uploaded successfully.`);
-      setFile(null);
-      setTitle("");
-      setGroup("individual");
-      if (fileInput.current) fileInput.current.value = "";
       onUploaded();
     } catch (cause) {
+      setFilenameConflict(cause instanceof FilenameConflict);
       setError(cause instanceof Error ? cause.message : "Video upload failed.");
     } finally {
       setIsUploading(false);
@@ -157,9 +176,15 @@ function VideoUpload({ onUploaded }: Props) {
           </p>
         </div>
       )}
-      <button type="button" disabled={!file || isUploading} onClick={handleUpload}>
+      {filenameConflict && !isUploading ? (
+        <div role="group" aria-label="Existing filename">
+          <p>Keep both to save a separate copy with a new video ID. You can give it a distinct video name above.</p>
+          <button type="button" onClick={clearSelection}>Skip upload</button>{" "}
+          <button type="button" onClick={() => void handleUpload(true)}>Keep both</button>
+        </div>
+      ) : <button type="button" disabled={!file || isUploading} onClick={() => void handleUpload()}>
         {isUploading ? "Uploading..." : "Upload"}
-      </button>
+      </button>}
     </section>
   );
 }

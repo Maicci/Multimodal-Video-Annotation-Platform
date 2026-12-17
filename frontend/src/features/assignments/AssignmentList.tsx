@@ -32,7 +32,7 @@ function Row({ a, onOpenVideo }: { a: Assignment; onOpenVideo: (id: string) => v
   return (
     <li className="row">
       <span className="row-name">
-        {a.title}
+        {a.title} <small title={a.video_id}>· {a.video_id.slice(0, 8)}</small>
       </span>
       <span className="row-meta">{formatDuration(a.duration_seconds)}</span>
       <span className="row-meta">

@@ -61,7 +61,19 @@ def test_transcription_persists_results_and_hides_them_from_other_roles(setup, m
     other_user = {"Authorization": f"Bearer {token}"}
     analysis = client.post(f"/api/videos/{video_id}/analysis", headers=headers)
     assert analysis.status_code == 202
-    assert client.get("/api/videos", headers=headers).json()[0]["analysis_job_id"] == analysis.json()["id"]
+    details = {
+        "stage_summary": {"pose": "failed", "gestures": "skipped", "extra": "completed", "waveform": "invalid"},
+        "stage_reasons": {"pose": "X" * 300, "gestures": "Pose landmarks are unavailable"},
+    }
+    with database.connect() as connection:
+        connection.execute("UPDATE processing_jobs SET status = 'FAILED', result = %s WHERE id = %s",
+                           (Jsonb({"processing": details}), analysis.json()["id"]))
+    admin_video = client.get("/api/videos", headers=headers).json()[0]
+    assert admin_video["analysis_job_id"] == analysis.json()["id"]
+    assert admin_video["analysis_stages"] == {
+        "pose": {"status": "failed", "reason": "X" * 240, "reused": False},
+        "gestures": {"status": "skipped", "reason": "Pose landmarks are unavailable", "reused": False},
+    }
     assert client.get(f"/api/processing/jobs/{analysis.json()['id']}", headers=other_user).status_code == 403
     assert client.get(job_url, headers=other_user).status_code == 403
     assert client.get(f"{job_url}/transcript", headers=other_user).status_code == 403
@@ -76,6 +88,7 @@ def test_transcription_persists_results_and_hides_them_from_other_roles(setup, m
     assert visible_video["analysis_job_id"] is None
     assert visible_video["analysis_status"] is None
     assert visible_video["analysis_error"] is None
+    assert visible_video["analysis_stages"] is None
     recover_interrupted_jobs(database)
     assert client.get(job_url, headers=headers).json()["status"] == "COMPLETED"
 

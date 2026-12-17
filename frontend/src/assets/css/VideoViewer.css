@@ -4,9 +4,32 @@
   gap: 20px;
 }
 
+.workspace-links, .annotation-progress {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 20px;
+  padding: 12px;
+}
+.workspace-links a { color: var(--text-h); text-underline-offset: 3px; }
+.annotation-progress {
+  flex-direction: column;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 20px;
+}
+.annotation-progress label { width: min(100%, 36rem); margin-top: 12px; }
+.annotation-workspace :is(input, textarea) { min-width: 0; }
+.annotation-workspace :is(a, button, input:not([type="range"]), textarea):focus-visible {
+  outline: 3px solid #4587d9;
+  outline-offset: 2px;
+}
+.annotation-workspace button:not(.selection-handle) { min-height: 36px; }
+
 .top-row {
   display: grid;
-  grid-template-columns: 2fr 1fr;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: 20px;
 }
 
@@ -23,12 +46,15 @@
 
 .video-controls {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   align-items: center;
   margin-top: 10px;
 }
 
 .segments-panel {
+  min-width: 0;
+  overflow-wrap: anywhere;
   border: 1px solid #ddd;
   border-radius: 8px;
   padding: 16px;
@@ -36,6 +62,7 @@
 
 .segments-header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
 }
@@ -96,6 +123,7 @@
 
 .segment-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
 }
 
@@ -114,7 +142,7 @@
 
 .time-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
 
@@ -196,4 +224,9 @@ textarea {
   .annotation-actions {
     grid-template-columns: 1fr;
   }
+}
+
+@media (max-width: 520px) {
+  .time-row { grid-template-columns: minmax(0, 1fr); }
+  .annotation-details, .annotation-progress, .segments-panel { padding: 12px; }
 }

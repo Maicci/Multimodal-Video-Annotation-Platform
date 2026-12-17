@@ -1,0 +1,327 @@
+{
+  "attempts": 10,
+  "environment": {
+    "architecture": "aarch64",
+    "face_sha256": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff",
+    "ffmpeg": "ffmpeg version 7.1.6-0+deb13u1 Copyright (c) 2000-2026 the FFmpeg developers",
+    "logical_cpus": 8,
+    "packages": {
+      "av": "18.1.1",
+      "faster-whisper": "1.2.1",
+      "mediapipe": "1.1.0",
+      "numpy": "2.5.5",
+      "opencv-python": null,
+      "opensmile": "2.6.0"
+    },
+    "pipeline_sha256": "605c9dc1810d5b90da4894247219f72c7fe72b4fbc4dc6bef9e21f462d6b877e",
+    "pose_sha256": "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a",
+    "python": "3.12.16",
+    "system": "Linux",
+    "whisper_model": "tiny",
+    "workers": 1
+  },
+  "failed": 1,
+  "fixture_count": 5,
+  "mixed": 0,
+  "peak_rss_mb": 770.3,
+  "report_version": 2,
+  "results": [
+    {
+      "fixture": "clip-001",
+      "repetitions": 2,
+      "runs": [
+        {
+          "duration_seconds": 1.539,
+          "partial": false,
+          "stages": {
+            "audio_features": "completed",
+            "facial_expressions": "completed",
+            "gestures": "completed",
+            "pose": "completed",
+            "transcripts": "completed",
+            "waveform": "completed"
+          },
+          "status": "Completed",
+          "tool_durations": {
+            "mediapipe_face": 0.064,
+            "mediapipe_pose": 0.566,
+            "opensmile": 0.371,
+            "pose_gestures": 0.0,
+            "waveform": 0.009,
+            "whisper": 0.413
+          },
+          "wall_seconds": 1.694
+        },
+        {
+          "duration_seconds": 0.784,
+          "partial": false,
+          "stages": {
+            "audio_features": "completed",
+            "facial_expressions": "completed",
+            "gestures": "completed",
+            "pose": "completed",
+            "transcripts": "completed",
+            "waveform": "completed"
+          },
+          "status": "Completed",
+          "tool_durations": {
+            "mediapipe_face": 0.053,
+            "mediapipe_pose": 0.249,
+            "opensmile": 0.114,
+            "pose_gestures": 0.0,
+            "waveform": 0.009,
+            "whisper": 0.265
+          },
+          "wall_seconds": 0.903
+        }
+      ],
+      "status": "Completed",
+      "successful_repetitions": 2,
+      "wall_seconds_average": 1.298,
+      "wall_seconds_max": 1.694,
+      "wall_seconds_min": 0.903
+    },
+    {
+      "fixture": "clip-002",
+      "repetitions": 2,
+      "runs": [
+        {
+          "failure_type": "ValueError",
+          "stages": {},
+          "status": "Failed",
+          "wall_seconds": 0.045
+        },
+        {
+          "failure_type": "ValueError",
+          "stages": {},
+          "status": "Failed",
+          "wall_seconds": 0.042
+        }
+      ],
+      "status": "Failed",
+      "successful_repetitions": 0,
+      "wall_seconds_average": null,
+      "wall_seconds_max": null,
+      "wall_seconds_min": null
+    },
+    {
+      "fixture": "clip-003",
+      "repetitions": 2,
+      "runs": [
+        {
+          "duration_seconds": 0.759,
+          "partial": false,
+          "stages": {
+            "audio_features": "completed",
+            "facial_expressions": "completed",
+            "gestures": "completed",
+            "pose": "completed",
+            "transcripts": "completed",
+            "waveform": "completed"
+          },
+          "status": "Completed",
+          "tool_durations": {
+            "mediapipe_face": 0.05,
+            "mediapipe_pose": 0.252,
+            "opensmile": 0.105,
+            "pose_gestures": 0.0,
+            "waveform": 0.009,
+            "whisper": 0.251
+          },
+          "wall_seconds": 0.884
+        },
+        {
+          "duration_seconds": 0.759,
+          "partial": false,
+          "stages": {
+            "audio_features": "completed",
+            "facial_expressions": "completed",
+            "gestures": "completed",
+            "pose": "completed",
+            "transcripts": "completed",
+            "waveform": "completed"
+          },
+          "status": "Completed",
+          "tool_durations": {
+            "mediapipe_face": 0.049,
+            "mediapipe_pose": 0.251,
+            "opensmile": 0.111,
+            "pose_gestures": 0.0,
+            "waveform": 0.009,
+            "whisper": 0.248
+          },
+          "wall_seconds": 0.877
+        }
+      ],
+      "status": "Completed",
+      "successful_repetitions": 2,
+      "wall_seconds_average": 0.881,
+      "wall_seconds_max": 0.884,
+      "wall_seconds_min": 0.877
+    },
+    {
+      "fixture": "clip-004",
+      "repetitions": 2,
+      "runs": [
+        {
+          "duration_seconds": 0.342,
+          "partial": true,
+          "stages": {
+            "audio_features": "skipped",
+            "facial_expressions": "completed",
+            "gestures": "completed",
+            "pose": "completed",
+            "transcripts": "skipped",
+            "waveform": "skipped"
+          },
+          "status": "Completed",
+          "tool_durations": {
+            "mediapipe_face": 0.053,
+            "mediapipe_pose": 0.244,
+            "opensmile": 0.0,
+            "pose_gestures": 0.0,
+            "waveform": 0.0,
+            "whisper": 0.0
+          },
+          "wall_seconds": 0.463
+        },
+        {
+          "duration_seconds": 0.346,
+          "partial": true,
+          "stages": {
+            "audio_features": "skipped",
+            "facial_expressions": "completed",
+            "gestures": "completed",
+            "pose": "completed",
+            "transcripts": "skipped",
+            "waveform": "skipped"
+          },
+          "status": "Completed",
+          "tool_durations": {
+            "mediapipe_face": 0.054,
+            "mediapipe_pose": 0.247,
+            "opensmile": 0.0,
+            "pose_gestures": 0.0,
+            "waveform": 0.0,
+            "whisper": 0.0
+          },
+          "wall_seconds": 0.474
+        }
+      ],
+      "status": "Completed",
+      "successful_repetitions": 2,
+      "wall_seconds_average": 0.469,
+      "wall_seconds_max": 0.474,
+      "wall_seconds_min": 0.463
+    },
+    {
+      "fixture": "clip-005",
+      "repetitions": 2,
+      "runs": [
+        {
+          "duration_seconds": 0.797,
+          "partial": false,
+          "stages": {
+            "audio_features": "completed",
+            "facial_expressions": "completed",
+            "gestures": "completed",
+            "pose": "completed",
+            "transcripts": "completed",
+            "waveform": "completed"
+          },
+          "status": "Completed",
+          "tool_durations": {
+            "mediapipe_face": 0.049,
+            "mediapipe_pose": 0.247,
+            "opensmile": 0.107,
+            "pose_gestures": 0.0,
+            "waveform": 0.009,
+            "whisper": 0.289
+          },
+          "wall_seconds": 0.92
+        },
+        {
+          "duration_seconds": 0.784,
+          "partial": false,
+          "stages": {
+            "audio_features": "completed",
+            "facial_expressions": "completed",
+            "gestures": "completed",
+            "pose": "completed",
+            "transcripts": "completed",
+            "waveform": "completed"
+          },
+          "status": "Completed",
+          "tool_durations": {
+            "mediapipe_face": 0.046,
+            "mediapipe_pose": 0.249,
+            "opensmile": 0.11,
+            "pose_gestures": 0.0,
+            "waveform": 0.009,
+            "whisper": 0.277
+          },
+          "wall_seconds": 0.899
+        }
+      ],
+      "status": "Completed",
+      "successful_repetitions": 2,
+      "wall_seconds_average": 0.909,
+      "wall_seconds_max": 0.92,
+      "wall_seconds_min": 0.899
+    }
+  ],
+  "stages": {
+    "audio_features": {
+      "completed": 6,
+      "failed": 0,
+      "not_run": 2,
+      "skipped": 2,
+      "success_rate": 1.0,
+      "unavailable": 0
+    },
+    "facial_expressions": {
+      "completed": 8,
+      "failed": 0,
+      "not_run": 2,
+      "skipped": 0,
+      "success_rate": 1.0,
+      "unavailable": 0
+    },
+    "gestures": {
+      "completed": 8,
+      "failed": 0,
+      "not_run": 2,
+      "skipped": 0,
+      "success_rate": 1.0,
+      "unavailable": 0
+    },
+    "pose": {
+      "completed": 8,
+      "failed": 0,
+      "not_run": 2,
+      "skipped": 0,
+      "success_rate": 1.0,
+      "unavailable": 0
+    },
+    "transcripts": {
+      "completed": 6,
+      "failed": 0,
+      "not_run": 2,
+      "skipped": 2,
+      "success_rate": 1.0,
+      "unavailable": 0
+    },
+    "waveform": {
+      "completed": 6,
+      "failed": 0,
+      "not_run": 2,
+      "skipped": 2,
+      "success_rate": 1.0,
+      "unavailable": 0
+    }
+  },
+  "success_rate": 0.8,
+  "successful": 4,
+  "successful_attempts": 8,
+  "wall_seconds_average": 0.72
+}

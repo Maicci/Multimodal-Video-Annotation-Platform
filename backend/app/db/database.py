@@ -74,6 +74,18 @@ class Database:
                 """
                 )
 
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS role_instructions (
+                    role TEXT PRIMARY KEY CHECK (role IN ('annotator', 'reviewer')),
+                    body TEXT NOT NULL DEFAULT '' CHECK (length(body) <= 10000),
+                    version INTEGER NOT NULL DEFAULT 0 CHECK (version >= 0)
+                )
+            """)
+            connection.execute("""
+                INSERT INTO role_instructions (role) VALUES ('annotator'), ('reviewer')
+                ON CONFLICT (role) DO NOTHING
+            """)
+
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS videos (

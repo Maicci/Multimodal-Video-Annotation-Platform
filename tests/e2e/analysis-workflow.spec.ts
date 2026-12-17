@@ -13,6 +13,7 @@ test('admin can backfill and retry analysis while playback stays available', asy
   let transcriptJob: string | null = null;
   let transcriptStatus: string | null = null;
   let analysisStatus: string | null = null;
+  let stages: Record<string, { status: string; reason: string | null; reused: boolean }> | null = null;
   let error: string | null = null;
   let starts = 0;
   await page.addInitScript(() => localStorage.setItem('access_token', 'test-session'));
@@ -21,6 +22,7 @@ test('admin can backfill and retry analysis while playback stays available', asy
     id: videoId, title: 'Archived interview', filename: 'interview.mp4', size_bytes: 4096,
     status: 'COMPLETED', uploaded_at: '2025-01-01T00:00:00Z', duration: 2,
     analysis_status: analysisStatus, analysis_job_id: analysisJob, analysis_error: error,
+    analysis_stages: stages,
     transcription_status: transcriptStatus, transcription_job_id: transcriptJob,
   }] }));
   await page.route(`**/api/videos/${videoId}/transcription`, route => {
@@ -39,6 +41,7 @@ test('admin can backfill and retry analysis while playback stays available', asy
     }
     analysisJob = randomUUID();
     analysisStatus = 'QUEUED';
+    stages = null;
     error = null;
     await route.fulfill({ status: 202, json: { id: analysisJob, status: analysisStatus } });
   });
@@ -65,17 +68,40 @@ test('admin can backfill and retry analysis while playback stays available', asy
   await expect(view).toBeEnabled();
   analysisStatus = 'FAILED';
   error = 'Pose processing failed.';
+  stages = {
+    pose: { status: 'failed', reason: 'Check the pose model and video decoding.', reused: false },
+    gestures: { status: 'skipped', reason: 'Pose landmarks are unavailable', reused: false },
+    transcripts: { status: 'completed', reason: null, reused: false },
+  };
   transcriptJob = analysisJob;
   transcriptStatus = 'COMPLETED';
   await expect(row.getByText(error)).toBeVisible({ timeout: 10_000 });
+  const stageDetails = row.getByText('Stage details', { exact: true });
+  await stageDetails.click();
+  const pose = row.getByRole('listitem').filter({ has: page.getByText('Pose', { exact: true }) });
+  await expect(pose).toContainText('failed');
+  await expect(pose).toContainText('Check the pose model and video decoding.');
+  await expect(row.getByRole('listitem').filter({ hasText: 'Gestures' })).toContainText('Pose landmarks are unavailable');
   await expect(row.getByRole('button', { name: 'View transcript' })).toBeEnabled();
   const retry = row.getByRole('button', { name: 'Retry analysis' });
   await retry.click();
   await expect(row.getByRole('alert')).toHaveText('Analysis is temporarily unavailable.');
+  await expect(pose).toContainText('failed');
   await retry.click();
   await expect(row.getByText('QUEUED', { exact: true })).toBeVisible();
   await expect(row.getByRole('alert')).toHaveCount(0);
   await expect(row.getByRole('button', { name: 'View transcript' })).toBeEnabled();
+  await expect(stageDetails).toHaveCount(0);
+  analysisStatus = 'COMPLETED';
+  stages = {
+    pose: { status: 'completed', reason: null, reused: false },
+    gestures: { status: 'completed', reason: null, reused: false },
+    transcripts: { status: 'completed', reason: null, reused: true },
+  };
+  await stageDetails.click();
+  await expect(pose).toHaveText('Pose · completed');
+  await expect(row.getByRole('listitem').filter({ hasText: 'Transcription' })).toContainText('completed (reused)');
+  await expect(row.getByText('Check the pose model and video decoding.')).toHaveCount(0);
   expect(starts).toBe(3);
 });
 
@@ -130,6 +156,11 @@ test('two uploads run independent automatic analyses', async ({ page, request })
       expect(job.ok()).toBe(true);
       const detail = await job.json();
       const audioStatus = fixture.audio ? 'completed' : 'skipped';
+      await row.getByText('Stage details', { exact: true }).click();
+      await expect(row.getByRole('listitem')).toHaveCount(6);
+      const speechStage = row.getByRole('listitem').filter({ hasText: 'Transcription' });
+      await expect(speechStage).toContainText(audioStatus);
+      if (!fixture.audio) await expect(speechStage).toContainText('No audio stream');
       expect(detail).toMatchObject({
         id: jobId, video_id: uploaded[index], job_type: 'multimodal', status: 'COMPLETED',
         result: { processing: { stage_summary: {

@@ -11,10 +11,12 @@ test('administrator approves and assigns a video that the annotator can annotate
   const localVideo = join(tempDir, 'sample.mp4');
   const suffix = randomUUID();
   const email = `e2e-annotator-${suffix}@example.com`;
+  const reviewerEmail = `e2e-reviewer-${suffix}@example.com`;
   const password = 'assignment-test-password-123';
   const filename = `e2e-assignment-${suffix}.mp4`;
   let adminToken: string | null = null;
   let userId: string | null = null;
+  let reviewerId: string | null = null;
   let videoId: string | null = null;
 
   try {
@@ -49,16 +51,28 @@ test('administrator approves and assigns a video that the annotator can annotate
     expect(adminToken).toBeTruthy();
 
     const headers = { Authorization: `Bearer ${adminToken}` };
+    const registration = await request.post('/api/auth/register', {
+      data: { email: reviewerEmail, password, full_name: 'Assignment Test Reviewer' },
+    });
+    expect(registration.status()).toBe(202);
     const usersResponse = await request.get('/api/users/pending', { headers });
     expect(usersResponse.ok()).toBe(true);
-    userId = (await usersResponse.json() as Array<{ id: string; email: string }>).find((user) => user.email === email)?.id || null;
+    const pending = await usersResponse.json() as Array<{ id: string; email: string }>;
+    userId = pending.find((user) => user.email === email)?.id || null;
+    reviewerId = pending.find((user) => user.email === reviewerEmail)?.id || null;
     expect(userId).toBeTruthy();
+    expect(reviewerId).toBeTruthy();
 
     await page.getByRole('button', { name: 'Pending users' }).click();
     const pendingRow = page.getByRole('row').filter({ hasText: email });
     await expect(pendingRow).toBeVisible();
     await pendingRow.getByRole('button', { name: 'Approve' }).click();
     await expect(page.getByText(`Approved ${email}`)).toBeVisible();
+    await page.getByLabel(`Role for ${reviewerEmail}`).selectOption('reviewer');
+    const approval = page.waitForResponse(response => response.url().endsWith(`/api/users/${reviewerId}/approve`));
+    await page.getByRole('row').filter({ hasText: reviewerEmail }).getByRole('button', { name: 'Approve' }).click();
+    expect(await (await approval).json()).toMatchObject({ role: 'reviewer', status: 'active' });
+    await expect(page.getByText(`Approved ${reviewerEmail}`)).toBeVisible();
     await page.getByRole('button', { name: 'Close pending users' }).click();
 
     await page.locator('input[type="file"]').setInputFiles({
@@ -81,6 +95,7 @@ test('administrator approves and assigns a video that the annotator can annotate
     await annotatorSearch.click();
     await expect(page.getByRole('list', { name: 'Available annotators' })).toBeVisible();
     await expect(page.getByRole('list', { name: 'Available annotators' })).toContainText(email);
+    await expect(page.getByRole('list', { name: 'Available annotators' })).not.toContainText(reviewerEmail);
     const inputBox = await annotatorSearch.boundingBox();
     const dropdownBox = await page.locator('.annotator-dropdown').boundingBox();
     if (!inputBox || !dropdownBox) throw new Error('Annotator dropdown is missing');
@@ -156,8 +171,9 @@ test('administrator approves and assigns a video that the annotator can annotate
         if (videoId) {
           await deleteTestVideo(request, videoId, headers);
         }
-        if (userId) {
-          const deleted = await request.delete(`/api/users/${userId}`, { headers });
+        for (const id of [userId, reviewerId]) {
+          if (!id) continue;
+          const deleted = await request.delete(`/api/users/${id}`, { headers });
           if (deleted.status() !== 204) throw new Error(`Could not remove test user (${deleted.status()})`);
         }
       }

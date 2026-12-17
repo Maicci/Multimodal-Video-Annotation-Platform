@@ -1,8 +1,43 @@
 # API documentation
 
-The FastAPI application exposes the prototype API and generated OpenAPI
-documentation at `/docs` while running locally. The shared OpenAPI snapshot
-belongs in `shared/api/openapi.json`.
+FastAPI serves interactive documentation at `/docs` and the schema at
+`/openapi.json`. The [OpenAPI snapshot](../../shared/api/openapi.json)
+describes the study build. The sections below explain role restrictions,
+revision selection and export semantics. Sign in with `POST /api/auth/login`
+and send the access token as an HTTP Bearer credential. Avoid logging tokens
+or including them in shared links.
+
+To refresh the snapshot, rebuild and start the [study app](../../study/README.md)
+and run the following from the repository root.
+
+```sh
+docker compose --env-file study/.env -f study/compose.yaml exec -T app \
+  python -c 'from app.main import app; import json; print(json.dumps(app.openapi(), indent=2, ensure_ascii=False))' \
+  > shared/api/openapi.json
+```
+
+Check the diff for unexpected API changes before committing.
+
+## Study instructions
+
+`GET /api/instructions/{role}` returns plain `text` and an integer `version`.
+Annotators and reviewers can read their own role only. Administrators may read
+either role and publish with `PUT` to the same URL using the last read version
+and up to 10,000 characters. Blank text clears the instructions. A stale write
+returns 409. Reload and reconcile the draft before trying again.
+
+Startup adds the `role_instructions` table with one empty row per audience.
+Existing instructions survive restarts. No backfill is required.
+
+## Upload decisions
+
+The administrator posts `upload`, optional `title` and `protocol_group` to
+`POST /api/videos/upload`. Identical bytes always return 409 with
+`code=duplicate_content`. Different bytes with an existing filename now return
+409 with `code=filename_conflict` and the existing `video_id`. Filename checks
+use the exact basename, including case. Skip by sending no further request,
+or repeat the multipart request with `filename_action=keep_both` to create a
+separate video ID. The original source, assignments and annotations stay intact.
 
 ## Automatic processing
 
@@ -17,6 +52,12 @@ These endpoints require an authenticated administrator.
 | `POST /api/videos/{video_id}/automatic-summary` | Queues a summary of the latest successful transcript containing speech. Returns 409 when there is no such transcript or a summary is already active. The summary records its source job ID. |
 
 Jobs move from `QUEUED` to `RUNNING` and finish as `COMPLETED` or `FAILED`.
+For administrators, `GET /api/videos` includes the latest job's
+`analysis_stages` keyed by modality. Each value has a lowercase `status`, an
+optional diagnostic in `reason` and a `reused` flag. The field is null for
+other roles and jobs without a stage summary. Rebuild the worker to capture
+new stage reasons. Earlier jobs retain their existing overall diagnostics.
+
 For clients that historically read `result.segments` from the generic job
 endpoint, a multimodal job with successful Whisper output also exposes that
 field. Use the transcript endpoint for the individual stage's status.

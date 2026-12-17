@@ -1,0 +1,68 @@
+name: annotation-study
+
+x-database-url: &database-url postgresql://study_app:${STUDY_DB_PASSWORD:?Generate study credentials first}@db:5432/annotation
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: annotation
+      POSTGRES_PASSWORD: ${STUDY_PG_PASSWORD:?Missing database bootstrap password}
+      STUDY_DB_PASSWORD: ${STUDY_DB_PASSWORD:?Missing study database password}
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./init-db.sql:/docker-entrypoint-initdb.d/create-role.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "annotation"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build:
+      context: ..
+      dockerfile: study/Dockerfile
+    environment:
+      DATABASE_URL: *database-url
+      JWT_SECRET_KEY: ${STUDY_JWT_KEY:?Missing signing key}
+      INITIAL_ADMIN_EMAIL: ${STUDY_ADMIN_EMAIL:?Missing administrator email}
+      INITIAL_ADMIN_PASSWORD: ${STUDY_ADMIN_PASSWORD:?Missing administrator password}
+      VIDEO_STORAGE_PATH: /workspace/storage/videos/original
+      WHISPER_CACHE_DIR: /workspace/models
+      WHISPER_MODEL: ${STUDY_WHISPER_MODEL:-tiny}
+      LLM_SUMMARY_MODEL: ${STUDY_LLM_MODEL:-}
+      LLM_SUMMARY_ENDPOINT: ${STUDY_LLM_ENDPOINT:-}
+      LLM_SUMMARY_API_KEY: ${STUDY_LLM_API_KEY:-}
+    volumes:
+      - media:/workspace/storage/videos
+      - models:/workspace/models
+    ports:
+      - "127.0.0.1:${STUDY_PORT:-8180}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  worker:
+    build:
+      context: ..
+      dockerfile: test-space/ml-worker.Dockerfile
+    environment:
+      DATABASE_URL: *database-url
+      WHISPER_CACHE_DIR: /workspace/models
+    volumes:
+      - media:/workspace/storage/videos
+      - models:/workspace/models
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  database:
+  media:
+  models:

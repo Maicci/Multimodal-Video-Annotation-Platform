@@ -263,6 +263,56 @@ def test_same_content_under_another_filename_is_rejected(
     assert renamed.json()["video_id"] == first.json()["id"]
 
 
+def test_same_name_needs_a_decision_and_never_replaces_the_original(client, monkeypatch):
+    _patch_upload_dependencies(monkeypatch)
+    token = _token(client)
+    original = _upload(client, token)
+    existing_id = original.json()["id"]
+    conflict = _upload(client, token, content=b"new bytes")
+    assert conflict.status_code == 409
+    assert conflict.json()["code"] == "filename_conflict"
+    assert conflict.json()["video_id"] == existing_id
+    directory = _app(client).state.settings.video_storage_path
+    assert len(list(directory.iterdir())) == 1
+
+    def decide(action, content=b"new bytes"):
+        return client.post(
+            "/api/videos/upload",
+            headers={"Authorization": f"Bearer {token}"},
+            files={"upload": ("sample.mp4", content, "video/mp4")},
+            data={"filename_action": action, "title": "Second recording", "protocol_group": "shared"},
+        )
+
+    assert decide("replace").status_code == 422
+    assert decide("keep_both", VIDEO_BYTES).status_code == 409
+    second = decide("keep_both")
+    assert second.status_code == 201
+    assert second.json()["id"] != existing_id
+    saved = _video_row(client, second.json()["id"])
+    assert saved["title"] == "Second recording"
+    assert saved["protocol_group"] == "shared"
+    assert saved["original_filename"] == "sample.mp4"
+    assert Path(saved["storage_path"]).read_bytes() == b"new bytes"
+    assert Path(_video_row(client, existing_id)["storage_path"]).read_bytes() == VIDEO_BYTES
+    assert len(list(directory.iterdir())) == 2
+
+
+def test_concurrent_uploads_with_the_same_name_require_a_decision(client, monkeypatch):
+    _patch_upload_dependencies(monkeypatch)
+    token = _token(client)
+    ready = Barrier(2)
+
+    def upload(content):
+        ready.wait(timeout=5)
+        return _upload(client, token, content=content)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = sorted(pool.map(upload, [b"first", b"second"]), key=lambda item: item.status_code)
+    assert [r.status_code for r in responses] == [201, 409]
+    assert responses[1].json()["video_id"] == responses[0].json()["id"]
+    assert len(list(_app(client).state.settings.video_storage_path.iterdir())) == 1
+
+
 def test_metadata_failure_returns_500_and_removes_file(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,

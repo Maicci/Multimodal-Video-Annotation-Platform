@@ -1,0 +1,55 @@
+{
+  "revision": "submitted",
+  "protocol_group": "shared",
+  "videos": [
+    {
+      "video_id": "00000000-0000-4000-8000-000000000001",
+      "source_filename": "synthetic-pattern.mp4",
+      "protocol_group": "shared",
+      "contributors": [
+        {
+          "annotator_id": "00000000-0000-4000-8000-000000000011",
+          "annotator_name": "Pilot annotator A",
+          "annotation_round": 1,
+          "submission_version": 3,
+          "status": "approved",
+          "segment_count": 1
+        },
+        {
+          "annotator_id": "00000000-0000-4000-8000-000000000012",
+          "annotator_name": "Pilot annotator B",
+          "annotation_round": 1,
+          "submission_version": 1,
+          "status": "approved",
+          "segment_count": 1
+        }
+      ],
+      "comparisons": [
+        {
+          "annotation_round": 1,
+          "annotator_a": "00000000-0000-4000-8000-000000000011",
+          "annotator_b": "00000000-0000-4000-8000-000000000012",
+          "submission_version_a": 3,
+          "submission_version_b": 1,
+          "segment_count_a": 1,
+          "segment_count_b": 1,
+          "mean_temporal_overlap": 0.28169014084507044,
+          "frame_count": 120,
+          "raw_percentage_agreement": 40,
+          "cohens_kappa": -0.2,
+          "coverage_note": null
+        }
+      ]
+    }
+  ],
+  "pair_summaries": [
+    {
+      "annotation_round": 1,
+      "annotator_a": "00000000-0000-4000-8000-000000000011",
+      "annotator_b": "00000000-0000-4000-8000-000000000012",
+      "video_count": 1,
+      "mean_temporal_overlap": 0.28169,
+      "bootstrap_95_ci": null
+    }
+  ]
+}

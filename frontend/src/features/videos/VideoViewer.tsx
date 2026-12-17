@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import "../../assets/css/VideoViewer.css";
 import FrameTimeline from "./FrameTimelines";
 import ReviewHistory, { type ReviewEvent } from "./ReviewHistory";
@@ -17,6 +17,14 @@ type SegmentInput = {
 };
 
 type Segment = SegmentInput & { id: string; video_id: string; author_id: string };
+
+type AnnotationSession = {
+  status: string;
+  workflow_version: number;
+  review_history: ReviewEvent[];
+  segments: Segment[];
+  summary: { summary: string; version: number } | null;
+};
 
 const API_URL = import.meta.env.VITE_API_URL || "";
 
@@ -37,6 +45,8 @@ function VideoViewer({ videoId, onDirtyChange }: Props) {
   const [waveform, setWaveform] = useState<{ duration: number; status: string; peaks: number[] } | null>(null);
   const [waveformError, setWaveformError] = useState("");
   const [boundaries, setBoundaries] = useState<number[]>([]);
+  const [timelineError, setTimelineError] = useState(false);
+  const [timelineAttempt, setTimelineAttempt] = useState(0);
   const [mediaToken, setMediaToken] = useState("");
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
@@ -62,23 +72,28 @@ function VideoViewer({ videoId, onDirtyChange }: Props) {
   const [summaryVersion, setSummaryVersion] = useState(0);
   const [summary, setSummary] = useState("");
   const [summaryStatus, setSummaryStatus] = useState("");
-  const [summaryLoading, setSummaryLoading] = useState(true);
+  const [sessionError, setSessionError] = useState(false);
+  const [sessionAttempt, setSessionAttempt] = useState(0);
   const [summarySaving, setSummarySaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [segmentsLoading, setSegmentsLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const segmentLocked = readOnly || workflowBusy || saving || deleting || boundaries.length < 2;
+  const unsaved = dirty || summary !== savedSummary;
+  const workflowLocked = readOnly || workflowBusy || unsaved || saving || summarySaving || deleting;
+  const describedCount = useMemo(() => segments.filter(
+    segment => segment.description.trim() && segment.audio_description.trim()
+  ).length, [segments]);
 
   useEffect(() => {
-    const hasChanges = dirty || summary !== savedSummary;
-    onDirtyChange(hasChanges);
+    onDirtyChange(unsaved);
     const warn = (event: BeforeUnloadEvent) => {
-      if (hasChanges) { event.preventDefault(); event.returnValue = ""; }
+      if (unsaved) { event.preventDefault(); event.returnValue = ""; }
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty, summary, savedSummary, onDirtyChange]);
+  }, [unsaved, onDirtyChange]);
 
   function nearestFrame(time: number) {
     if (boundaries.length < 2) return 0;
@@ -98,71 +113,58 @@ function VideoViewer({ videoId, onDirtyChange }: Props) {
     setDraft((current) => ({ ...current, ...patch }));
     setDirty(true);
     setMessage("Unsaved changes");
+    setCompletionMessage("");
   }
 
+  // The session endpoint reads the saved annotations and workflow state together.
+  // A failed load must not present an empty, editable draft.
   useEffect(() => {
     const controller = new AbortController();
-    const token = localStorage.getItem("access_token");
-    if (!token) return;
-    fetch(`${API_URL}/api/videos/${videoId}/segments`, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`Could not load segments (${response.status}).`);
-        return response.json() as Promise<Segment[]>;
-      })
-      .then((items) => {
-        setSegments(items);
-        if (items.length > 0) {
-          setSelectedId(items[0].id);
-          setDraft(items[0]);
-        }
-      })
-      .catch((cause: unknown) => {
-        if (!controller.signal.aborted) {
-          setError(cause instanceof Error ? cause.message : "Could not load segments.");
-        }
-      }).finally(() => { if (!controller.signal.aborted) setSegmentsLoading(false); });
+    fetch(`${API_URL}/api/videos/${videoId}/annotation-session`, {
+      headers: { Authorization: `Bearer ${localStorage.getItem("access_token")}` },
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
+    }).then(async response => {
+      if (!response.ok) throw new Error("Annotation session unavailable");
+      const session: AnnotationSession = await response.json();
+      if (controller.signal.aborted) return;
+      if (!Array.isArray(session.segments) || !Array.isArray(session.review_history)) {
+        throw new Error("Incomplete annotation session");
+      }
+      setSessionStatus(session.status);
+      setWorkflowVersion(session.workflow_version);
+      setReviewHistory(session.review_history);
+      setSegments(session.segments);
+      if (session.segments.length) {
+        setSelectedId(session.segments[0].id);
+        setDraft(session.segments[0]);
+      }
+      setSummary(session.summary?.summary ?? "");
+      setSavedSummary(session.summary?.summary ?? "");
+      setSummaryVersion(session.summary?.version ?? 0);
+      setSessionLoaded(true);
+    }).catch(() => { if (!controller.signal.aborted) setSessionError(true); });
     return () => controller.abort();
-  }, [videoId]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const token = localStorage.getItem("access_token");
-    if (!token) {
-      setSummaryLoading(false);
-      setSummaryStatus("Sign in to load the summary.");
-      return;
-    }
-    setSummaryLoading(true);
-    setSummary("");
-    setSummaryStatus("");
-    fetch(`${API_URL}/api/videos/${videoId}/summary`, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`Could not load summary (${response.status}).`);
-        return response.json() as Promise<{ summary: string; version: number }>;
-      })
-      .then((data) => { setSummary(data.summary); setSavedSummary(data.summary); setSummaryVersion(data.version); })
-      .catch((cause: unknown) => {
-        if (!controller.signal.aborted) {
-          setSummaryStatus(cause instanceof Error ? cause.message : "Could not load summary.");
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setSummaryLoading(false);
-      });
-    return () => controller.abort();
-  }, [videoId]);
+  }, [videoId, sessionAttempt]);
 
   useEffect(() => {
     const controller = new AbortController();
     fetch(`${API_URL}/api/videos/${videoId}/timeline`, {
-      headers: { Authorization: `Bearer ${localStorage.getItem("access_token")}` }, signal: controller.signal,
-    }).then(async (response) => { if (response.ok) setBoundaries((await response.json()).boundaries); }).catch(() => {});
+      headers: { Authorization: `Bearer ${localStorage.getItem("access_token")}` },
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
+    }).then(async response => {
+      if (!response.ok) throw new Error("Timeline unavailable");
+      const { boundaries } = await response.json();
+      if (!Array.isArray(boundaries) || boundaries.length < 2 ||
+          boundaries.some((time, index) => !Number.isFinite(time) || (index > 0 && time <= boundaries[index - 1]))) {
+        throw new Error("Invalid frame timings");
+      }
+      if (!controller.signal.aborted) setBoundaries(boundaries);
+    }).catch(() => { if (!controller.signal.aborted) setTimelineError(true); });
+    return () => controller.abort();
+  }, [videoId, timelineAttempt]);
+
+  useEffect(() => {
+    const controller = new AbortController();
     fetch(`${API_URL}/api/videos/${videoId}/waveform`, {
       headers: { Authorization: `Bearer ${localStorage.getItem("access_token")}` }, signal: controller.signal,
     }).then(async (response) => {
@@ -218,6 +220,13 @@ function VideoViewer({ videoId, onDirtyChange }: Props) {
     videoRef.current.currentTime = time;
     setCurrentTime(time);
     playbackPosition.current = time;
+  }
+
+  function stepFrame(direction: -1 | 1) {
+    const next = currentFrame + direction;
+    if (next < 0 || next >= boundaries.length - 1) return;
+    videoRef.current?.pause();
+    handleTimelineChange(boundaries[next]);
   }
 
   function togglePlayback() {
@@ -340,24 +349,8 @@ function VideoViewer({ videoId, onDirtyChange }: Props) {
     }
   }
 
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch(`${API_URL}/api/videos/${videoId}/annotation-session`, {
-      headers: { Authorization: `Bearer ${localStorage.getItem("access_token")}` }, signal: controller.signal,
-    }).then(async (response) => {
-      if (!response.ok) throw new Error("Could not load annotation status. Refresh before editing.");
-      const data = await response.json();
-      if (controller.signal.aborted) return;
-      setSessionStatus(data.status);
-      setWorkflowVersion(data.workflow_version);
-      setReviewHistory(data.review_history);
-      setSessionLoaded(true);
-    }).catch((cause) => { if (!controller.signal.aborted) setError(cause.message); });
-    return () => controller.abort();
-  }, [videoId]);
-
   async function completeAnnotation() {
-    if (readOnly || workflowBusy) return;
+    if (workflowLocked) return;
     setWorkflowBusy(true);
     try {
       const response = await fetch(`${API_URL}/api/videos/${videoId}/annotation-session/complete`, {
@@ -406,7 +399,7 @@ function VideoViewer({ videoId, onDirtyChange }: Props) {
   }
 
   async function workflowAction(action: "submit" | "resubmit" | "skip") {
-    if (dirty || summary !== savedSummary || saving || summarySaving || deleting || workflowBusy) return;
+    if (workflowLocked) return;
     if (action !== "skip" && !window.confirm("Submit this saved annotation for review? Editing will be locked until a reviewer returns it.")) return;
     setWorkflowBusy(true);
     setWorkflowMessage("");
@@ -434,6 +427,15 @@ function VideoViewer({ videoId, onDirtyChange }: Props) {
 
   return (
     <section className="annotation-workspace">
+      {sessionError ? <p role="alert">
+        Could not load your saved annotations. Editing is disabled.
+        {" "}<button type="button" onClick={() => { setSessionError(false); setSessionAttempt(n => n + 1); }}>Retry annotations</button>
+      </p> : !sessionLoaded && <p>Loading saved annotations…</p>}
+      <nav className="workspace-links" aria-label="Annotation sections">
+        <a href="#segment-editor">Segment details</a>
+        <a href="#whole-summary">Whole-video summary</a>
+        {sessionStatus !== "unassigned" && <a href="#annotation-progress">Progress and submission</a>}
+      </nav>
       {sessionLoaded && ["submitted", "approved", "returned", "skipped"].includes(sessionStatus) && <section aria-label="Review status">
         <h2>{sessionStatus === "returned" ? "Returned for changes" : sessionStatus[0].toUpperCase() + sessionStatus.slice(1)}</h2>
         {readOnly && <p>This annotation is read-only.{sessionStatus === "submitted" ? " Waiting for a reviewer. Refresh to check for feedback." : " Your work has been approved."}</p>}
@@ -462,21 +464,28 @@ function VideoViewer({ videoId, onDirtyChange }: Props) {
           </video>
           <div className="video-controls">
             <button type="button" onClick={togglePlayback}>{isPlaying ? "Pause" : "Play"}</button>
+            <button type="button" disabled={!duration || currentFrame === 0} onClick={() => stepFrame(-1)}>Previous frame</button>
+            <button type="button" disabled={!duration || currentFrame >= boundaries.length - 2} onClick={() => stepFrame(1)}>Next frame</button>
             <span>{currentTime.toFixed(2)} s</span>
-            <span>Frame {currentFrame}</span>
+            {boundaries.length > 0 && <span>Frame {currentFrame}</span>}
           </div>
+          {timelineError ? <p role="alert">
+            Frame timings are unavailable. Retry to edit segments.
+            {" "}<button type="button" onClick={() => { setTimelineError(false); setTimelineAttempt(n => n + 1); }}>Retry frame timings</button>
+          </p> : !boundaries.length && <p>Loading frame timings…</p>}
         </div>
         <aside className="segments-panel">
           <div className="segments-header">
             <h2>Segments</h2>
-            <button type="button" onClick={() => newSegment()} disabled={readOnly || workflowBusy || segmentsLoading || duration <= 0 || saving || deleting}>+ New segment</button>
+            <button type="button" onClick={() => newSegment()} disabled={segmentLocked || duration <= 0}>+ New segment</button>
           </div>
-          {segments.length === 0 && <p>No saved segments yet.</p>}
+          {sessionLoaded && segments.length === 0 && <p>No saved segments yet.</p>}
           {segments.map((segment) => (
             <button
               key={segment.id}
               type="button"
               className={`segment-item ${selectedId === segment.id ? "active" : ""}`}
+              aria-current={selectedId === segment.id ? "true" : undefined}
               disabled={saving || deleting}
               onClick={() => selectSegment(segment)}
             >
@@ -496,9 +505,9 @@ function VideoViewer({ videoId, onDirtyChange }: Props) {
         selection={draft.end_time > draft.start_time
           ? { start: draft.start_time, end: draft.end_time }
           : null}
-        selectionEditable={!readOnly && !workflowBusy}
+        selectionEditable={!segmentLocked}
         onSelectionChange={(start_time, end_time) => {
-          if (!readOnly && !workflowBusy && !saving && !deleting) updateDraft({ start_time, end_time });
+          if (!segmentLocked) updateDraft({ start_time, end_time });
         }}
       />
       <section aria-label="Audio waveform">
@@ -525,11 +534,14 @@ function VideoViewer({ videoId, onDirtyChange }: Props) {
           <label className="waveform-seek">Seek audio waveform<input type="range" min="0" max={waveform.duration} step="0.01" value={currentTime} onChange={(event) => handleTimelineChange(Number(event.target.value))} /></label>
         </>}
       </section>
-      <p className="timeline-hint">Drag the blue start bar or orange end bar to set the segment range.</p>
+      {!segmentLocked && <p className="timeline-hint">
+        Drag the start and end handles or focus a handle and use the left and right arrow keys.
+        Times snap to the nearest frame boundary. The end frame is excluded.
+      </p>}
 
-      <section className="annotation-details">
-        <h2>{selectedId ? "Edit segment" : "New segment"}</h2>
-        <fieldset className="annotation-fields" disabled={readOnly || workflowBusy || segmentsLoading || saving || deleting}>
+      <section className="annotation-details" id="segment-editor" tabIndex={-1}>
+        <h2>{readOnly ? "Segment details" : selectedId ? "Edit segment" : "New segment"}</h2>
+        <fieldset className="annotation-fields" disabled={segmentLocked}>
           <label>Title
             <input
               value={draft.title}
@@ -572,42 +584,46 @@ function VideoViewer({ videoId, onDirtyChange }: Props) {
         {error && <p role="alert">{error}</p>}
         {message && <p role="status">{message}</p>}
         <div className="segment-actions">
-          <button type="button" onClick={saveSegment} disabled={readOnly || workflowBusy || segmentsLoading || saving || deleting || duration <= 0}>
+          <button type="button" onClick={saveSegment} disabled={segmentLocked || duration <= 0}>
             {saving ? "Saving…" : "Save segment"}
           </button>
           {selectedId && (
-            <button type="button" onClick={deleteSelectedSegment} disabled={readOnly || workflowBusy || segmentsLoading || saving || deleting}>
+            <button type="button" onClick={deleteSelectedSegment} disabled={segmentLocked}>
               {deleting ? "Deleting…" : "Delete segment"}
             </button>
           )}
         </div>
       </section>
-      <section className="annotation-details">
+      <section className="annotation-details" id="whole-summary" tabIndex={-1}>
         <h2>Whole-video summary</h2>
         <label>Video summary
-          <textarea value={summary} maxLength={20000} disabled={readOnly || workflowBusy || summaryLoading || summarySaving}
+          <textarea value={summary} maxLength={20000} disabled={readOnly || workflowBusy || summarySaving}
             onChange={(event) => {
               setSummary(event.target.value);
-              setSummaryStatus("Unsaved changes");
+              setSummaryStatus(event.target.value === savedSummary ? "" : "Unsaved changes");
+              setCompletionMessage("");
             }}
             placeholder="Summarize the video as a whole." />
         </label>
         {summaryStatus && <p role="status">{summaryStatus}</p>}
-        <button type="button" onClick={saveSummary} disabled={readOnly || workflowBusy || summaryLoading || summarySaving}>
-          {summaryLoading ? "Loading…" : summarySaving ? "Saving…" : "Save summary"}
+        <button type="button" onClick={saveSummary} disabled={readOnly || workflowBusy || summarySaving}>
+          {summarySaving ? "Saving…" : "Save summary"}
         </button>
       </section>
-      {sessionStatus !== "unassigned" && <section>
+      {sessionStatus !== "unassigned" && <section className="annotation-progress" id="annotation-progress" tabIndex={-1} aria-label="Annotation progress">
         <p>Annotation: {sessionStatus.replaceAll("_", " ")}</p>
-        {["not_started", "in_progress", "completed"].includes(sessionStatus) && <button type="button" disabled={readOnly || workflowBusy || dirty || summary !== savedSummary || saving || summarySaving || deleting || sessionStatus === "completed"} onClick={completeAnnotation}>Mark complete</button>}
+        <p>{describedCount} of {segments.length} saved segments with both descriptions · {savedSummary.trim() ? "Summary saved" : "Summary missing"}</p>
+        {unsaved && <p>Save your {dirty && summary !== savedSummary ? "segment and summary" : dirty ? "segment" : "summary"} changes before continuing.</p>}
+        {["not_started", "in_progress", "completed"].includes(sessionStatus) && <p>Mark complete records your progress. Use Submit for review to send your work.</p>}
+        {["not_started", "in_progress", "completed"].includes(sessionStatus) && <button type="button" disabled={workflowLocked || sessionStatus === "completed"} onClick={completeAnnotation}>Mark complete</button>}
         {completionMessage && <p role="status">{completionMessage}</p>}
         {sessionLoaded && !readOnly && sessionStatus !== "skipped" && <>
-          <p>Save all changes before submitting. Submission sends your work to a reviewer and locks editing.</p>
-          <button type="button" disabled={workflowBusy || dirty || summary !== savedSummary || saving || summarySaving || deleting} onClick={() => void workflowAction(sessionStatus === "returned" ? "resubmit" : "submit")}>
+          <p>Submission requires a saved summary and at least one segment. Each segment needs both descriptions. Editing locks until a reviewer returns your work.</p>
+          <button type="button" disabled={workflowLocked} onClick={() => void workflowAction(sessionStatus === "returned" ? "resubmit" : "submit")}>
             {workflowBusy ? "Updating…" : sessionStatus === "returned" ? "Resubmit for review" : "Submit for review"}
           </button>
           <label>Reason for skipping (optional)<input maxLength={10000} value={skipReason} disabled={workflowBusy} onChange={(event) => setSkipReason(event.target.value)} /></label>
-          <button type="button" disabled={workflowBusy || dirty || summary !== savedSummary || saving || summarySaving || deleting} onClick={() => void workflowAction("skip")}>Skip for now</button>
+          <button type="button" disabled={workflowLocked} onClick={() => void workflowAction("skip")}>Skip for now</button>
         </>}
         {workflowMessage && <p role="status">{workflowMessage}</p>}
         {!["submitted", "approved", "returned", "skipped"].includes(sessionStatus) && <ReviewHistory events={reviewHistory} />}

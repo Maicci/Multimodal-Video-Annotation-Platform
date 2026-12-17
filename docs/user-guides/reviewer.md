@@ -1,5 +1,8 @@
 # Reviewer guide
 
+Read **Review instructions** in the queue. When returning work, describe the
+specific change needed. If the comment is empty the form focuses that field.
+
 1. Sign in with an active reviewer account to open **Annotation reviews**.
    Administrators can open the same queue with **Annotation reviews** in the header.
 2. Select **Review submission** beside a submitted assignment.

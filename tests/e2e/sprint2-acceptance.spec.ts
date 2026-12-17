@@ -102,10 +102,22 @@ for (const kind of ['cfr', 'vfr'] as const) {
         expect(waveform.peaks[at(second + 0.5)]).toBeLessThan(0.02);
       }
 
+      const timingRoute = `**${base}/timeline`;
+      await page.route(timingRoute, route => route.fulfill({ status: 503, body: '' }));
       await assignment.getByRole('button', { name: 'Start', exact: true }).click();
       const video = page.locator('video');
       await expect.poll(() => video.evaluate((element) => element.readyState)).toBeGreaterThanOrEqual(2);
+      await expect(page.getByRole('alert')).toContainText('Frame timings are unavailable');
+      await expect(page.getByRole('button', { name: '+ New segment' })).toBeDisabled();
+      await page.unroute(timingRoute);
+      await page.getByRole('button', { name: 'Retry frame timings' }).click();
       await expect(page.getByLabel('Start frame (inclusive)')).toBeVisible();
+      const previous = page.getByRole('button', { name: 'Previous frame' });
+      await expect(previous).toBeDisabled();
+      await page.getByRole('button', { name: 'Next frame' }).press('Enter');
+      await expect.poll(() => video.evaluate(element => element.currentTime)).toBeCloseTo(reference[1], 4);
+      await previous.press('Enter');
+      await expect.poll(() => video.evaluate(element => element.currentTime)).toBeCloseTo(reference[0], 4);
       const seek = page.getByLabel('Seek audio waveform');
       const seekSamples: Awaited<ReturnType<typeof sampleSynchronization>>[] = [];
       for (const target of [0.5, 2.25, 6.5]) {
@@ -177,6 +189,10 @@ for (const kind of ['cfr', 'vfr'] as const) {
         return saved.json();
       }
       let segment = await save();
+      await expect(page.locator('.segment-item[aria-current="true"]')).toContainText(segment.title);
+      const progress = page.getByRole('region', { name: 'Annotation progress' });
+      await expect(progress).toContainText('1 of 1 saved segments with both descriptions');
+      await expect(progress).toContainText('Summary missing');
       const valid = { title: 'Invalid attempt', start_time: reference[10], end_time: reference[endFrame] };
       for (const invalid of [
         { ...valid, start_time: -1 }, { ...valid, end_time: valid.start_time },
@@ -201,6 +217,7 @@ for (const kind of ['cfr', 'vfr'] as const) {
       await expect(page.getByRole('status').filter({ hasText: 'whole-video summary before completing' })).toBeVisible();
       await page.getByLabel('Video summary').fill('An eight-second test pattern with regular audio pulses.');
       await expect(page.getByRole('button', { name: 'Mark complete' })).toBeDisabled();
+      await expect(progress).toContainText('Save your summary changes');
       await page.getByRole('button', { name: 'Save summary', exact: true }).click();
       await expect(page.getByRole('status').filter({ hasText: 'Summary saved.' })).toBeVisible();
 
@@ -225,7 +242,14 @@ for (const kind of ['cfr', 'vfr'] as const) {
       }
       await page.getByRole('button', { name: 'Back to videos' }).click();
       await expect(assignment).toContainText('In progress');
+      const sessionRoute = `**${base}/annotation-session`;
+      await page.route(sessionRoute, route => route.fulfill({ status: 503, body: '' }));
       await assignment.getByRole('button', { name: 'Continue', exact: true }).click();
+      await expect(page.getByRole('alert')).toContainText('Could not load your saved annotations');
+      await expect(page.getByLabel('Video summary')).toBeDisabled();
+      await expect(page.getByText('No saved segments yet.')).toHaveCount(0);
+      await page.unroute(sessionRoute);
+      await page.getByRole('button', { name: 'Retry annotations' }).click();
       await verifyResumed();
       await page.reload();
       await assignment.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -249,6 +273,12 @@ for (const kind of ['cfr', 'vfr'] as const) {
       await page.setViewportSize({ width: 869, height: 1058 });
       await page.emulateMedia({ colorScheme: 'dark' });
       await page.screenshot({ path: testInfo.outputPath('narrow-workspace.png'), fullPage: true });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await page.setViewportSize({ width: 390, height: 720 });
+      await page.getByRole('link', { name: 'Progress and submission' }).press('Enter');
+      await expect(progress).toBeFocused();
+      await expect(progress).toContainText('Mark complete records your progress');
+      await expect(progress.getByRole('button', { name: 'Submit for review' })).toBeEnabled();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       expect(pageErrors).toEqual([]);
       expect(metrics.seekMaxErrorMs).toBeLessThanOrEqual(50);

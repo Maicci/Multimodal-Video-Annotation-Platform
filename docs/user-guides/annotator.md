@@ -1,5 +1,15 @@
 # Annotator guide
 
+Read **Annotation instructions** on your dashboard before starting. Use
+**Previous frame** and **Next frame** to pause and step through displayed frames.
+Focus a segment handle and use the arrow keys to adjust its boundary. The end
+frame is excluded. Jump to **Progress and submission** to check how many saved
+segments have both descriptions and whether the summary is saved.
+
+If timing or saved work fails to load, use **Retry frame timings** or
+**Retry annotations**. If a save reports a conflict, copy the unsaved text
+before refreshing and reconcile it with the saved version.
+
 1. Open an assigned video using **Start** or **Continue**.
 2. Create segments, set their ranges, and save a video description and an audio
    description for each one. Save the whole-video summary too.
