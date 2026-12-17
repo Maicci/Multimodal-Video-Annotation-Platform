@@ -1,0 +1,121 @@
+{
+  "export_version": "1.1",
+  "generated_at": "2026-12-10T17:04:38.158918+00:00",
+  "revision": "submitted",
+  "videos": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "source_filename": "synthetic-pattern.mp4",
+      "protocol_group": "shared",
+      "duration_seconds": 8.0,
+      "frame_count": 120,
+      "is_vfr": true,
+      "human_annotations": [
+        {
+          "annotator_id": "00000000-0000-4000-8000-000000000011",
+          "annotator_name": "Pilot annotator A",
+          "annotation_round": 1,
+          "submission_version": 3,
+          "status": "approved",
+          "segments": [
+            {
+              "id": "00000000-0000-4000-8000-000000000021",
+              "title": "Opening, scene A",
+              "start_frame": 0,
+              "end_frame": 60,
+              "start_time": 0.0,
+              "end_time": 5.0,
+              "video_description": "A test pattern appears in the opening.",
+              "audio_description": "The opening silence is followed by a clearly audible voice."
+            }
+          ],
+          "video_summaries": [
+            {
+              "summary": "The clip shows a pattern with silence and speech.",
+              "version": 1
+            }
+          ]
+        },
+        {
+          "annotator_id": "00000000-0000-4000-8000-000000000012",
+          "annotator_name": "Pilot annotator B",
+          "annotation_round": 1,
+          "submission_version": 1,
+          "status": "approved",
+          "segments": [
+            {
+              "id": "00000000-0000-4000-8000-000000000022",
+              "title": "Scene B \"overlap\"",
+              "start_frame": 30,
+              "end_frame": 102,
+              "start_time": 3.0,
+              "end_time": 7.1,
+              "video_description": "The pattern continues in the second interval.",
+              "audio_description": "The voice gives way to a sustained tone."
+            }
+          ],
+          "video_summaries": [
+            {
+              "summary": "The pattern continues through speech into a steady tone.",
+              "version": 1
+            }
+          ]
+        }
+      ],
+      "automatic_outputs": {
+        "multimodal": {
+          "video_id": "00000000-0000-4000-8000-000000000001",
+          "source_metadata": {
+            "duration_seconds": 8.0
+          },
+          "timeline_alignment": {
+            "method": "stored displayed-frame presentation timestamps",
+            "time_unit": "seconds",
+            "frame_count": 120,
+            "interval_end_frame": "exclusive"
+          },
+          "pose": {
+            "status": "completed",
+            "frames": [
+              {
+                "frame": 30,
+                "timestamp_seconds": 3.0,
+                "landmarks": []
+              }
+            ]
+          },
+          "facial_expressions": {
+            "status": "failed",
+            "error": "Controlled failure in synthetic example"
+          },
+          "transcripts": {
+            "status": "completed",
+            "segments": [
+              {
+                "start_seconds": 1.84,
+                "end_seconds": 4.84,
+                "text": "A synthetic test phrase.",
+                "start_frame": 18,
+                "end_frame": 57
+              }
+            ]
+          },
+          "audio_features": {
+            "status": "completed",
+            "windows": [
+              {
+                "start_seconds": 4.0,
+                "end_seconds": 5.0,
+                "start_frame": 40,
+                "end_frame": 60,
+                "values": {
+                  "Loudness_sma3": 0.1
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
