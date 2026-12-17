@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+  <title>Multimodal Video Annotation Platform</title>
+  <style>
+    * { box-sizing: border-box }
+    :root { --ink: #162944; --muted: #495c71; --paper: #f9faf7; --teal: #006a62; --line: #bbc8c8 }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #10151e;
+      font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-variant-numeric: tabular-nums }
+    main { width: min(100vw, 177.77778vh); aspect-ratio: 16/9; container-type: inline-size }
+    section { position: relative; display: none; grid-template-rows: auto 1fr auto;
+      height: 100%; padding: 5cqw 6cqw 2.5cqw; color: var(--ink); background: var(--paper);
+      font-size: 2cqw; line-height: 1.37 }
+    section:target, main:not(:has(section:target)) #cover { display: grid }
+    h1, h2, h3, p, figure { margin: 0 }
+    h1, h2 { line-height: 1.07; letter-spacing: -.04em }
+    h1 { font-size: 5.3cqw }
+    h2 { font-size: 3.8cqw }
+    h3 { font-size: 1.1em; margin-bottom: .35em }
+    header p { color: var(--muted); margin-top: .65em; max-width: 62ch }
+    p + p { margin-top: .8em }
+    .split { display: grid; grid-template-columns: 1.1fr 1fr; gap: 5cqw; align-items: center }
+    .big { display: block; color: var(--teal); font-size: 2.7em; line-height: 1; letter-spacing: -.045em; margin-bottom: .22em }
+    table { border-collapse: collapse; width: 100%; font-size: .94em }
+    th, td { padding: .84em .35em; border-bottom: 1px solid var(--line); text-align: right }
+    th:first-child, td:first-child { text-align: left; padding-left: 0 }
+    thead th { font-size: .87em; color: var(--muted) }
+    .match { color: var(--teal); font-weight: bold; background: #d7eee6 }
+    .example { display: grid; align-content: center; gap: 3.2cqw }
+    .tracks { display: grid; grid-template-columns: max-content 1fr; gap: 1.2cqw 2cqw; align-items: center }
+    .scale { display: flex; justify-content: space-between; font-size: .78em; color: var(--muted) }
+    .track { background: #e2e8ec }
+    .track span { display: block; padding: .45em 0; text-align: center; font-weight: bold; color: white }
+    .a { width: 62.5%; background: var(--teal) }
+    .b { width: 51.25%; margin-left: 37.5%; background: #384f94 }
+    .outputs { display: grid; grid-template-columns: auto 1fr; gap: 1.6em; align-items: baseline; align-content: center }
+    .outputs h3 { color: var(--teal); margin: 0 }
+    #cover { background: #16171d; color: white; overflow: hidden; grid-template-rows: 1fr auto }
+    #cover header { align-self: center; width: 45% }
+    #cover header p { color: #cae0e1; margin-top: 1.5em }
+    #cover img { position: absolute; width: 50.5%; right: 0; top: -1.34cqw }
+    #cover footer { width: 43%; color: #cae0e1 }
+    #study { background: #14333e; color: white }
+    #study header p, #study footer { color: #c8dce2 }
+    #study .split { align-items: start; align-self: center }
+    #study h3 { color: #86e1c4 }
+    footer, nav { display: flex; align-items: center; gap: 1.6em }
+    footer { justify-content: space-between; font-size: 1.25cqw; color: var(--muted) }
+    a, summary { color: inherit; text-underline-offset: .2em; cursor: pointer }
+    summary { width: fit-content }
+    aside { position: absolute; bottom: 6cqw; left: 5cqw; padding: 1.5em; z-index: 1; width: 75%;
+      background: white; color: var(--ink); font-size: 1.2em; box-shadow: 0 .4em 2em #091a3240 }
+    :focus-visible { outline: 3px solid #cb6400; outline-offset: .18em }
+    @media screen and (max-aspect-ratio: 1/1) {
+      main { aspect-ratio: auto }
+      section { height: auto; min-height: 100svh; font-size: clamp(16px, 3.75cqw, 28px); padding: 7cqw 6cqw; gap: 2em }
+      h1 { font-size: 9cqw }
+      h2 { font-size: 7cqw }
+      .split { grid-template-columns: 1fr; align-content: center; gap: 1.8em }
+      .outputs { gap: .9em; grid-template-columns: 1fr }
+      .example { gap: 2em }
+      .tracks { font-size: .88em }
+      footer { font-size: .8em }
+      #cover { grid-template-rows: auto 1fr auto }
+      #cover header, #cover footer { width: 100% }
+      #cover img { position: static; width: 100%; height: 50cqw; object-fit: cover; object-position: center 1.25% }
+      aside { bottom: 5em; width: 90% }
+    }
+    @page { size: 13.33333in 7.5in; margin: 0 }
+    @media print {
+      body { display: block; background: white; print-color-adjust: exact; -webkit-print-color-adjust: exact }
+      main { width: 100%; aspect-ratio: auto }
+      section { display: grid; height: 56.25cqw; break-after: page }
+      section:last-child { break-after: auto }
+      footer { visibility: hidden }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <section id="cover" aria-labelledby="title">
+    <header>
+      <h1 id="title">Multimodal Video Annotation Platform</h1>
+      <p>How can two people describe the same clip independently and compare their choices?</p>
+    </header>
+    <img src="workspace.png" alt="The annotation workspace shows a synthetic test pattern, a selected segment and its audio waveform.">
+    <footer>
+      <details>
+        <summary>Notes</summary>
+        <aside>
+          <p>Ask the audience where they would start a segment if a voice followed a stretch of silence. The screenshot shows the workspace from a separate playback test.</p>
+          <p>Use the arrow keys or Page Up and Page Down to move. Home and End go to the first and last slides. Escape closes these notes.</p>
+          <p><strong>Source</strong> <a href="../sprint2-acceptance.md">Sprint 2 acceptance</a>, synthetic Chromium workspace capture.</p>
+        </aside>
+      </details>
+      <a href="#timing">Next</a>
+    </footer>
+  </section>
+
+  <section id="timing" aria-labelledby="timing-title">
+    <header>
+      <h2 id="timing-title">Which frame starts at five seconds?</h2>
+      <p>The eight-second pilot clip changes frame rate halfway through. The player uses each frame’s actual timestamp to keep video and audio in sync.</p>
+    </header>
+    <div class="split">
+      <table aria-label="Frame intervals in the synthetic pilot clip">
+        <thead><tr><th>Time</th><th>Frame duration</th><th>Frames</th></tr></thead>
+        <tbody>
+          <tr><td>0 to 4 s</td><td>100 ms</td><td>40</td></tr>
+          <tr><td>4 to 5 s</td><td>50 ms</td><td>20</td></tr>
+          <tr><td>5 to 8 s</td><td>50 ms</td><td>60</td></tr>
+        </tbody>
+      </table>
+      <p><strong class="big">Frame 60</strong>Frame numbering starts at zero. At five seconds, 40 slower frames and 20 faster frames have already played.</p>
+    </div>
+    <footer>
+      <details>
+        <summary>Notes</summary>
+        <aside>
+          <p>The clip averages 15 frames per second. Multiplying five seconds by that average would give frame 75. In the workspace, change a boundary in seconds and watch its frame number update.</p>
+          <p><strong>Sources</strong> <a href="../sprint4-acceptance.md">Sprint 4 research pilot</a> and <a href="../architecture/temporal-alignment.md">Temporal alignment</a>.</p>
+        </aside>
+      </details>
+      <nav aria-label="Timing slide"><a href="#cover">Previous</a><span>2 / 6</span><a href="#annotation">Next</a></nav>
+    </footer>
+  </section>
+
+  <section id="annotation" aria-labelledby="annotation-title">
+    <header>
+      <h2 id="annotation-title">Two annotators work independently</h2>
+      <p>Each annotator selects a range, describes what they see and hear, then writes a summary of the whole clip.</p>
+    </header>
+    <div class="example">
+      <figure class="tracks" aria-label="Scripted selections on the same eight-second clip">
+        <div></div><div class="scale" aria-hidden="true"><span>0 s</span><span>2 s</span><span>4 s</span><span>6 s</span><span>8 s</span></div>
+        <strong>Annotator A</strong><div class="track"><span class="a">0 to 5 s</span></div>
+        <strong>Annotator B</strong><div class="track"><span class="b">3 to 7.1 s</span></div>
+      </figure>
+      <p>In the scripted pilot, the reviewer asked A to clarify the sound transition. B’s draft stayed intact while A revised and resubmitted.</p>
+    </div>
+    <footer>
+      <details>
+        <summary>Notes</summary>
+        <aside>
+          <p>Show the blue start and orange end handles on the timeline. Both sessions saved their segments and summaries concurrently. The reviewer approved A’s revision 3 and B’s revision 1.</p>
+          <p><strong>Sources</strong> <a href="../review-workflow.md">Review workflow</a>, <a href="../sprint4-acceptance.md">Sprint 4 research pilot</a> and <a href="../../backend/tests/fixtures/study-exports/annotations.json">synthetic selections</a>.</p>
+        </aside>
+      </details>
+      <nav aria-label="Annotation slide"><a href="#timing">Previous</a><span>3 / 6</span><a href="#agreement">Next</a></nav>
+    </footer>
+  </section>
+
+  <section id="agreement" aria-labelledby="agreement-title">
+    <header>
+      <h2 id="agreement-title">What counts as agreement?</h2>
+      <p>For each displayed frame, the pilot checked whether both selections included it or both left it out.</p>
+    </header>
+    <div class="split">
+      <table aria-label="Frame counts by annotator selection">
+        <thead><tr><th>Frames</th><th>B included</th><th>B left out</th></tr></thead>
+        <tbody>
+          <tr><th>A included</th><td class="match">30</td><td>30</td></tr>
+          <tr><th>A left out</th><td>42</td><td class="match">18</td></tr>
+        </tbody>
+      </table>
+      <div>
+        <p><strong class="big">40%</strong>The selections matched on 48 of 120 frames. After adjusting for chance, Cohen’s kappa was −0.20.</p>
+        <p>The selections overlapped for 2 seconds. That’s 28.2% of the 7.1 seconds that at least one author selected.</p>
+      </div>
+    </div>
+    <footer>
+      <details>
+        <summary>Notes</summary>
+        <aside>
+          <p>A selected frames 0 through 59, B selected 30 through 101. Their coverage rates imply 50% expected agreement. The observed 40% is lower. The temporal overlap is 2 divided by 7.1, or 28.2%. Neither measure compares wording.</p>
+          <p><strong>Sources</strong> <a href="../study-exports.md">Study export checks</a> and <a href="../api/README.md#shared-set-agreement">shared-set agreement definitions</a>.</p>
+        </aside>
+      </details>
+      <nav aria-label="Agreement slide"><a href="#annotation">Previous</a><span>4 / 6</span><a href="#exports">Next</a></nav>
+    </footer>
+  </section>
+
+  <section id="exports" aria-labelledby="exports-title">
+    <header>
+      <h2 id="exports-title">A failed analysis stage left exports intact</h2>
+      <p>The pilot deliberately triggered a facial expression analysis error. The reviewer could still approve both submissions.</p>
+    </header>
+    <div class="outputs">
+      <h3>CSV</h3><p>Each approved segment produced one row with its author, timestamps and descriptions. The pilot exported two rows.</p>
+      <h3>JSON</h3><p>The export grouped revisions by author and kept machine output separate. It retained the transcript and eight acoustic windows with 25 features each.</p>
+    </div>
+    <footer>
+      <details>
+        <summary>Notes</summary>
+        <aside>
+          <p>Show the same segment in each download. The JSON also records the failed stage. Two traditional summary methods completed using the retained transcript. The pilot disabled external language models.</p>
+          <p><strong>Sources</strong> <a href="../sprint4-acceptance.md">Sprint 4 research pilot</a> and <a href="../api/README.md#research-exports">research export formats</a>.</p>
+        </aside>
+      </details>
+      <nav aria-label="Exports slide"><a href="#agreement">Previous</a><span>5 / 6</span><a href="#study">Next</a></nav>
+    </footer>
+  </section>
+
+  <section id="study" aria-labelledby="study-title">
+    <header>
+      <h2 id="study-title">What the pilot established</h2>
+      <p>Chromium and Firefox produced matching results on one synthetic clip. Both JSON downloads passed the version 1.1 schema checks.</p>
+    </header>
+    <div class="split">
+      <div>
+        <h3>Reproducible calculations</h3>
+        <p>The test recomputed agreement from the exported segments and matched the reporting API. Estimating agreement between people requires a participant study.</p>
+      </div>
+      <div>
+        <h3>Participant study</h3>
+        <p>After confirming permission to use the ChaLearn clips, the team plans to assign about 10 shared videos and about 10 individual videos per annotator.</p>
+      </div>
+    </div>
+    <footer>
+      <details>
+        <summary>Notes</summary>
+        <aside>
+          <p>Discuss where participants might disagree about an event boundary. The team still needs to assess usability and model quality on representative material and compare summaries with an approved provider.</p>
+          <p><strong>Sources</strong> <a href="../sprint4-acceptance.md">Sprint 4 research pilot</a> and <a href="../../study/README.md#run-the-study">study protocol</a>.</p>
+        </aside>
+      </details>
+      <nav aria-label="Study slide"><a href="#exports">Previous</a><span>6 / 6</span><a href="#cover">Restart</a></nav>
+    </footer>
+  </section>
+</main>
+<script>
+  const slides = [...document.querySelectorAll('main > section')];
+  function closeNotes() {
+    document.querySelectorAll('details[open]').forEach(notes => { notes.open = false; });
+  }
+  window.addEventListener('hashchange', closeNotes);
+  document.addEventListener('keydown', event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key === 'Escape') return closeNotes();
+    const current = Math.max(0, slides.indexOf(document.querySelector('section:target')));
+    const destination = {
+      ArrowRight: current + 1, PageDown: current + 1, ArrowLeft: current - 1,
+      PageUp: current - 1, Home: 0, End: slides.length - 1,
+    }[event.key];
+    if (slides[destination]) {
+      event.preventDefault();
+      location.hash = slides[destination].id;
+    }
+  });
+</script>
+</body>
+</html>

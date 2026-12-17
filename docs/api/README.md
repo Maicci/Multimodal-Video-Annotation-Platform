@@ -1,8 +1,22 @@
 # API documentation
 
-The FastAPI application exposes the prototype API and generated OpenAPI
-documentation at `/docs` while running locally. The shared OpenAPI snapshot
-belongs in `shared/api/openapi.json`.
+FastAPI serves interactive documentation at `/docs` and the schema at
+`/openapi.json`. The [OpenAPI snapshot](../../shared/api/openapi.json)
+describes the study build. The sections below explain role restrictions,
+revision selection and export semantics. Sign in with `POST /api/auth/login`
+and send the access token as an HTTP Bearer credential. Avoid logging tokens
+or including them in shared links.
+
+To refresh the snapshot, rebuild and start the [study app](../../study/README.md)
+and run the following from the repository root.
+
+```sh
+docker compose --env-file study/.env -f study/compose.yaml exec -T app \
+  python -c 'from app.main import app; import json; print(json.dumps(app.openapi(), indent=2, ensure_ascii=False))' \
+  > shared/api/openapi.json
+```
+
+Check the diff for unexpected API changes before committing.
 
 ## Study instructions
 

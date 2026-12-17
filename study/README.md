@@ -92,14 +92,17 @@ credentials separately. The model cache can be rebuilt.
 
 ## Restore to a new project
 
-Use a **new, unused** project name and the matching code and credentials.
+Use a **new, unused** project name and the matching code and database credentials.
+Generate a separate signing key so the copy rejects sessions and playback
+tokens from the original project. Keep the key private for this rehearsal.
 Only restore trusted backups. Checksums detect corruption, not malicious
 changes. Set `backup` to the saved directory if using another shell.
 
 ```sh
 set -eu
 (cd "$backup" && shasum -a 256 -c SHA256SUMS)
-recovery_stack() { STUDY_PORT=8181 docker compose --env-file study/.env -p annotation-recovery -f study/compose.yaml "$@"; }
+recovery_key=$(python3 -c 'import secrets; print(secrets.token_hex(48))')
+recovery_stack() { STUDY_JWT_KEY="$recovery_key" STUDY_PORT=8181 docker compose --env-file study/.env -p annotation-recovery -f study/compose.yaml "$@"; }
 recovery_stack build app worker
 recovery_stack up --wait db
 recovery_stack run --rm -T --no-deps app sh -ec 'cd /workspace/storage/videos; test -z "$(ls -A)"; tar -xf -' < "$backup/media.tar"
@@ -112,4 +115,6 @@ timeline boundaries, assignments, submitted text, review history, analysis
 outputs and both exports with the pre-backup references. Exclude only the
 generation timestamp when comparing equivalent JSON downloads. If anything
 differs, stop the recovery project and investigate while retaining the original
-project and backup. Never restore over the running study.
+project and backup. Never restore over the running study. Stop the copy with
+`recovery_stack stop` after verification. Its volumes still contain study data,
+so apply the same access and retention controls as for the original.
