@@ -6,7 +6,7 @@ import logging
 import psycopg
 import hashlib
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import Form, APIRouter, BackgroundTasks, Depends, File, UploadFile
@@ -20,7 +20,7 @@ from app.repositories.video_repository import (
     VideoProcessingBusy,
     create_video,
     delete_video,
-    find_video_by_content_hash,
+    upload_conflict,
     list_videos,
 )
 from app.db.models.video import ProtocolGroup
@@ -40,8 +40,6 @@ from app.services.video_storage import (
 
 logger = logging.getLogger(__name__)
 VIDEO_TYPES = {".mp4": "video/mp4", ".mov": "video/quicktime"}
-
-title: str | None = Form(None),
 
 router = APIRouter(prefix="/api/videos", tags=["videos"])
 
@@ -149,7 +147,7 @@ def remove_video(
     response_model=VideoUploadResponse,
     responses={
         401: {"description": "Authentication required"},
-        409: {"description": "A video with this filename already exists"},
+        409: {"description": "Duplicate content or an existing filename requiring a decision"},
         413: {"description": "File too large"},
         415: {"description": "Unsupported video format"},
         422: {"description": "Invalid video content"},
@@ -166,6 +164,7 @@ def upload_video(
     settings: Annotated[Settings, Depends(get_settings)],
     title: Annotated[str | None, Form()] = None,
     protocol_group: Annotated[ProtocolGroup, Form()] = "individual",
+    filename_action: Annotated[Literal["keep_both"] | None, Form()] = None,
 ) -> VideoUploadResponse | JSONResponse:
 
     if user["role"] != "administrator":
@@ -217,17 +216,18 @@ def upload_video(
         logger.exception("Could not hash uploaded video %s", filename)
         return _error(500, "Storage failure")
 
-    # Check for identical video
-    connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (content_hash,))
-    duplicate_id = find_video_by_content_hash(connection, content_hash)
-    if duplicate_id is not None:
+    try:
+        conflict = upload_conflict(connection, content_hash, filename, keep_both=filename_action == "keep_both")
+    except psycopg.Error:
         remove_stored_video(stored_video)
-        return _error(
-            409,
-            "This video has already been uploaded",
-            video_id=duplicate_id,
-            action_required=True,
-        )
+        logger.exception("Could not check the upload for duplicates")
+        return _error(500, "Database failure")
+    if conflict:
+        remove_stored_video(stored_video)
+        code, existing_id = conflict
+        message = ("Another video has this filename. Skip the upload or keep both videos."
+                   if code == "filename_conflict" else "This video has already been uploaded")
+        return _error(409, message, code=code, video_id=existing_id, action_required=True)
 
     # Extract metadata
     try:

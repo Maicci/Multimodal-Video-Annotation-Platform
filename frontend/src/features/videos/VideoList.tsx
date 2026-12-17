@@ -179,6 +179,7 @@ function VideoList({ videos, onDelete, onView, onAssign, canManageProcessing, on
                   {v.filename !== v.title && (
                     <small className="video-filename">{v.filename}</small>
                   )}
+                  <small className="video-filename" title={v.id}>ID {v.id.slice(0, 8)}</small>
                 </td>
                 <td>{(v.size_bytes / 1024 / 1024).toFixed(2)} MB</td>
                 <td>

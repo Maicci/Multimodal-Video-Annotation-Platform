@@ -4,6 +4,27 @@ The FastAPI application exposes the prototype API and generated OpenAPI
 documentation at `/docs` while running locally. The shared OpenAPI snapshot
 belongs in `shared/api/openapi.json`.
 
+## Study instructions
+
+`GET /api/instructions/{role}` returns plain `text` and an integer `version`.
+Annotators and reviewers can read their own role only. Administrators may read
+either role and publish with `PUT` to the same URL using the last read version
+and up to 10,000 characters. Blank text clears the instructions. A stale write
+returns 409. Reload and reconcile the draft before trying again.
+
+Startup adds the `role_instructions` table with one empty row per audience.
+Existing instructions survive restarts. No backfill is required.
+
+## Upload decisions
+
+The administrator posts `upload`, optional `title` and `protocol_group` to
+`POST /api/videos/upload`. Identical bytes always return 409 with
+`code=duplicate_content`. Different bytes with an existing filename now return
+409 with `code=filename_conflict` and the existing `video_id`. Filename checks
+use the exact basename, including case. Skip by sending no further request,
+or repeat the multipart request with `filename_action=keep_both` to create a
+separate video ID. The original source, assignments and annotations stay intact.
+
 ## Automatic processing
 
 These endpoints require an authenticated administrator.

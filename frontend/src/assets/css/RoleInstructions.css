@@ -1,0 +1,60 @@
+.role-instructions {
+  box-sizing: border-box;
+  max-width: 908px;
+  margin: 16px auto;
+  padding: 12px 20px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.review-page .role-instructions { margin-inline: 0; }
+.role-instructions summary { color: var(--text-h); font-weight: 600; cursor: pointer; }
+.role-instructions p { margin-top: 8px; white-space: pre-wrap; }
+.instructions-dialog {
+  box-sizing: border-box;
+  width: min(680px, 94vw);
+  max-height: 90vh;
+  padding: 20px;
+  background: #16181f;
+  color: #f3f4f6;
+  border: 1px solid #3a4250;
+  border-radius: 10px;
+  text-align: left;
+  font-size: 16px;
+}
+.instructions-dialog::backdrop { background: rgb(0 0 0 / 60%); }
+.instructions-dialog header, .instruction-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.instructions-dialog header { justify-content: space-between; margin-bottom: 12px; }
+.instructions-dialog h2 { color: inherit; margin: 0; }
+.instructions-dialog section { margin-top: 20px; }
+.instructions-dialog label { display: block; font-weight: 600; }
+.instructions-dialog textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 6px 0 10px;
+  padding: 8px 12px;
+  font: inherit;
+  color: inherit;
+  background: #111318;
+  border: 1px solid #64748b;
+  border-radius: 6px;
+  resize: vertical;
+}
+.instructions-dialog button {
+  padding: 8px 12px;
+  background: #26364f;
+  color: inherit;
+  border: 1px solid #64748b;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.instructions-dialog button:disabled { opacity: 0.65; cursor: default; }
+.instructions-dialog [role="status"], .instructions-dialog > p { color: #cbd5e1; }
+.instructions-dialog [role="alert"] { color: #ffb4b4; }

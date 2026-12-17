@@ -49,6 +49,7 @@ function score(value: number | null) {
 function VideoResults({ video, names }: { video: VideoReport; names: Map<string, string> }) {
   return <article className="research-video">
     <h3>{video.source_filename}</h3>
+    <small title={video.video_id}>ID {video.video_id.slice(0, 8)}</small>
     {video.contributors.length === 0 ? <p>No matching submissions.</p> :
       <div className="research-table"><table aria-label={`Submissions for ${video.source_filename}`}>
         <thead><tr><th>Annotator</th><th>Round</th><th>Submitted revision</th><th>Review status</th><th>Segments</th></tr></thead>
@@ -152,7 +153,7 @@ export default function ResearchReports({ token, onBack, onSignOut }: {
     <fieldset disabled={Boolean(downloading)}><legend>Filter submissions</legend>
       <div className="research-filters">
         <div><label htmlFor="report-video">Video</label><select id="report-video" value={filters.video_id} onChange={(e) => setFilter("video_id", e.target.value)} disabled={!options?.data}>
-          <option value="">All videos</option>{options?.data?.videos.map((v) => <option value={v.id} key={v.id}>{v.name}</option>)}
+          <option value="">All videos</option>{options?.data?.videos.map((v) => <option value={v.id} key={v.id}>{v.name} · {v.id.slice(0, 8)}</option>)}
         </select></div>
         <div><label htmlFor="report-annotator">Annotator</label><select id="report-annotator" value={filters.annotator_id} onChange={(e) => setFilter("annotator_id", e.target.value)} disabled={!options?.data}>
           <option value="">All annotators</option>{options?.data?.annotators.map((a) => <option value={a.id} key={a.id}>{a.name}</option>)}

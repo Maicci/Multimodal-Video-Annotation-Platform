@@ -5,6 +5,7 @@ import { errorMessage } from "../api/errorMessage";
 import VideoUpload from "../features/videos/VideoUpload";
 import VideoList, { type VideoItem } from "../features/videos/VideoList";
 import PendingUsers from "../features/users/PendingUsers";
+import { InstructionsDialog } from "../features/RoleInstructions";
 import AssignmentProgress from "../features/reporting/AssignmentProgress";
 import "../assets/css/AdminPage.css";
 
@@ -36,6 +37,7 @@ function AdminPage({
   const listRequest = useRef<AbortController | null>(null);
 
   const [showPendingUsers, setShowPendingUsers] = useState(false);
+  const [showInstructions, setShowInstructions] = useState(false);
   const [showProgress, setShowProgress] = useState(false);
 
   const [assignVideoId, setAssignVideoId] = useState<string | null>(null);
@@ -150,7 +152,7 @@ function AdminPage({
   const deleteVideo = useCallback(
     async (video: VideoItem) => {
       const confirmed = window.confirm(
-        `Delete "${video.filename}"? The video and its data are removed permanently.`
+        `Delete "${video.title}"?\nFile: ${video.filename}\nID: ${video.id}\nThe video and its data are removed permanently.`
       );
 
       if (!confirmed) {
@@ -281,6 +283,7 @@ function AdminPage({
           >
             Pending users
           </button>
+          <button type="button" onClick={() => setShowInstructions(true)}>Instructions</button>
         </nav>
 
         <div className="admin-profile">
@@ -333,6 +336,7 @@ function AdminPage({
         </>}
       </main>
 
+      {showInstructions && <InstructionsDialog onClose={() => setShowInstructions(false)} />}
       {showPendingUsers && (
         <div
           className="modal-backdrop"

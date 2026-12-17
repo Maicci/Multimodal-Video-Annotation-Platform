@@ -26,8 +26,9 @@ test('annotator submits, reviewer returns, annotator resubmits, reviewer approve
   async function login(target: Page, email: string) {
     await target.goto('/');
     await target.getByLabel('Email', { exact: true }).fill(email);
-    await target.getByLabel('Password', { exact: true }).fill(password);
-    await target.getByRole('button', { name: 'Sign in', exact: true }).click();
+    const passwordInput = target.getByLabel('Password', { exact: true });
+    await passwordInput.fill(password);
+    await passwordInput.press('Enter');
   }
 
   try {
@@ -94,7 +95,10 @@ test('annotator submits, reviewer returns, annotator resubmits, reviewer approve
     await expect.poll(() => reviewerPage.locator('video').evaluate((video) => video.paused)).toBe(false);
     await reviewerPage.getByRole('button', { name: 'Return for changes' }).click();
     await expect(reviewerPage.getByRole('alert')).toContainText('Add a comment');
+    await expect(reviewerPage.getByLabel('Review comment')).toBeFocused();
+    await expect(reviewerPage.getByLabel('Review comment')).toHaveAttribute('aria-invalid', 'true');
     await reviewerPage.getByLabel('Review comment').fill('Please name the sound in the audio description.');
+    await expect(reviewerPage.getByLabel('Review comment')).toHaveAttribute('aria-invalid', 'false');
     await reviewerPage.getByRole('button', { name: 'Return for changes' }).click();
     await expect(reviewerPage.getByRole('status')).toHaveText('Review status: returned');
 

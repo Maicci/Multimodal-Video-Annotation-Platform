@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import ReviewHistory, { type ReviewEvent } from "../features/videos/ReviewHistory";
+import RoleInstructions from "../features/RoleInstructions";
 import "../assets/css/ReviewPage.css";
 
 const API_URL = import.meta.env.VITE_API_URL || "";
@@ -56,6 +57,8 @@ function SubmittedWork({ id, peers, onBack }: { id: string; peers: Item[]; onBac
   const { detail, setDetail, error, setError, refresh } = useSubmission(id);
   const [comparison, setComparison] = useState("");
   const [comment, setComment] = useState("");
+  const [commentMissing, setCommentMissing] = useState(false);
+  const commentField = useRef<HTMLTextAreaElement>(null);
   const [busy, setBusy] = useState(false);
   const [mediaToken, setMediaToken] = useState("");
   const [mediaError, setMediaError] = useState("");
@@ -84,7 +87,12 @@ function SubmittedWork({ id, peers, onBack }: { id: string; peers: Item[]; onBac
 
   async function decide(action: "approve" | "return") {
     if (!detail || busy) return;
-    if (action === "return" && !comment.trim()) { setError("Add a comment explaining what needs changing."); return; }
+    if (action === "return" && !comment.trim()) {
+      setCommentMissing(true);
+      commentField.current?.focus();
+      return;
+    }
+    setCommentMissing(false);
     setBusy(true);
     setError("");
     try {
@@ -131,8 +139,15 @@ function SubmittedWork({ id, peers, onBack }: { id: string; peers: Item[]; onBac
       </div>
       {detail.can_review && <section aria-label="Review decision">
         <h2>Review decision for {detail.author_name}</h2>
-        <label>Review comment<textarea maxLength={10000} value={comment} disabled={busy} onChange={(event) => setComment(event.target.value)} /></label>
-        <p>A comment is required when returning work for changes.</p>
+        <label>Review comment<textarea ref={commentField} maxLength={10000} value={comment} disabled={busy}
+          aria-invalid={commentMissing} aria-describedby="review-comment-hint"
+          onChange={event => {
+            setComment(event.target.value);
+            if (event.target.value.trim()) setCommentMissing(false);
+          }} /></label>
+        <p id="review-comment-hint" role={commentMissing ? "alert" : undefined}>
+          {commentMissing ? "Add a comment explaining what needs changing." : "A comment is required when returning work for changes."}
+        </p>
         <div className="review-actions">
           <button type="button" disabled={busy} onClick={() => void decide("approve")}>Approve annotation</button>
           <button type="button" disabled={busy} onClick={() => void decide("return")}>Return for changes</button>
@@ -224,6 +239,7 @@ async function exportAnnotation(
       onBack={() => setSelected(null)} /> : <>
       <h1>Annotation reviews</h1>
       <p>Inspect submitted work, approve it, or return it with feedback.</p>
+      <RoleInstructions role="reviewer" />
       <button type="button" onClick={() => setReload((value) => value + 1)}>Refresh queue</button>
       {loading && <p role="status">Loading review queue…</p>}
       {error && <p role="alert">{error}</p>}
@@ -231,7 +247,7 @@ async function exportAnnotation(
       {!loading && !error && items.length > 0 && queueSections.map(({ title, rows }) => (
         <section key={title}><h2>{title} ({rows.length})</h2><ul className="review-queue">
           {rows.map((item) => <li key={item.id}>
-  <strong>{item.name}</strong>
+  <strong>{item.name} <small title={item.video_id}>· {item.video_id.slice(0, 8)}</small></strong>
 
   <span>
     {item.author_name} · {item.status}

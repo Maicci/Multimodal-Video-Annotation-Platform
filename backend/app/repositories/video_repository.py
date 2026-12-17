@@ -44,14 +44,25 @@ def _row_to_video(row: dict[str, Any]) -> Video:
         protocol_group=row["protocol_group"],
     )
 
-def find_video_by_content_hash(
-    connection: psycopg.Connection[dict[str, Any]], content_hash: str
-) -> str | None:
-    row = connection.execute(
-        "SELECT id FROM videos WHERE content_hash = %s",
-        (content_hash,),
-    ).fetchone()
-    return None if row is None else str(row["id"])
+def upload_conflict(
+    connection: psycopg.Connection[dict[str, Any]], content_hash: str, filename: str, *, keep_both: bool,
+) -> tuple[str, str] | None:
+    """Reserve both keys until insert. Identical bytes always take precedence."""
+    # Separate advisory-lock namespaces and fixed ordering serialize concurrent
+    # decisions while still allowing distinct versions of one source filename.
+    connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (content_hash,))
+    duplicate = connection.execute("SELECT id FROM videos WHERE content_hash = %s", (content_hash,)).fetchone()
+    if duplicate:
+        return "duplicate_content", str(duplicate["id"])
+    connection.execute("SELECT pg_advisory_xact_lock(1, hashtext(%s))", (filename,))
+    if not keep_both:
+        existing = connection.execute(
+            "SELECT id FROM videos WHERE original_filename = %s ORDER BY upload_time DESC, id DESC LIMIT 1",
+            (filename,),
+        ).fetchone()
+        if existing:
+            return "filename_conflict", str(existing["id"])
+    return None
 
 def find_video_by_id(
     connection: psycopg.Connection[dict[str, Any]],

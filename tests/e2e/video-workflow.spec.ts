@@ -132,6 +132,37 @@ test('upload, play, annotate, reload, edit, and delete a video', async ({ page, 
     page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: 'Delete segment' }).click();
     await expect(page.getByText('No saved segments yet.')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Back to videos' }).click();
+    const second = join(tempDir, 'second.mp4');
+    execFileSync('ffmpeg', ['-v', 'error', '-i', localVideo, '-c', 'copy', '-metadata', `comment=${filename}`, second]);
+    const chooseSecond = async () => {
+      await page.locator('input[type="file"]').setInputFiles({
+        name: filename, mimeType: 'video/mp4', buffer: readFileSync(second),
+      });
+      await page.getByRole('button', { name: 'Upload', exact: true }).click();
+      await expect(page.getByRole('group', { name: 'Existing filename' })).toBeVisible();
+    };
+    await chooseSecond();
+    await page.getByRole('button', { name: 'Skip upload' }).click();
+    await expect(page.getByRole('button', { name: 'Upload', exact: true })).toBeDisabled();
+    await expect(row).toHaveCount(1);
+    await chooseSecond();
+    await page.getByLabel('Video name').fill('Alternate recording');
+    const secondUpload = page.waitForResponse(response => response.url().endsWith('/api/videos/upload'));
+    await page.getByRole('button', { name: 'Keep both' }).click();
+    const secondId: string = (await (await secondUpload).json()).id;
+    await expect(row).toHaveCount(2);
+    const alternate = row.filter({ hasText: 'Alternate recording' });
+    await expect(alternate).toContainText(secondId.slice(0, 8));
+    const confirmation = page.waitForEvent('dialog');
+    const clickDelete = alternate.getByRole('button', { name: 'Delete', exact: true }).click();
+    const prompt = await confirmation;
+    await prompt.dismiss();
+    await clickDelete;
+    expect(prompt.message()).toContain(secondId);
+    expect(prompt.message()).toContain('Alternate recording');
+    await expect(row).toHaveCount(2);
   } finally {
     try {
       if (token) {
@@ -139,8 +170,7 @@ test('upload, play, annotate, reload, edit, and delete a video', async ({ page, 
         const listed = await request.get('/api/videos', { headers });
         if (!listed.ok()) throw new Error(`Could not list test uploads (${listed.status()})`);
         const videos = await listed.json() as Array<{ id: string; filename: string }>;
-        const uploadedVideo = videos.find((video) => video.filename === filename);
-        if (uploadedVideo) {
+        for (const uploadedVideo of videos.filter(video => video.filename === filename)) {
           await deleteTestVideo(request, uploadedVideo.id, headers);
         }
       }
