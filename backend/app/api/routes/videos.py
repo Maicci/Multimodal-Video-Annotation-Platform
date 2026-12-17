@@ -87,6 +87,7 @@ def list_all_videos(
             analysis_status=analyses.get(v.id, {}).get("status"),
             analysis_error=analyses.get(v.id, {}).get("error"),
             analysis_job_id=analyses.get(v.id, {}).get("id"),
+            analysis_stages=analyses.get(v.id, {}).get("stages"),
             transcription_status=transcripts.get(v.id, {}).get("status"),
             transcription_error=transcripts.get(v.id, {}).get("error"),
             transcription_job_id=transcripts.get(v.id, {}).get("id"),

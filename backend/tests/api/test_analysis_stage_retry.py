@@ -103,16 +103,27 @@ def test_failed_stage_retry_after_restart_preserves_completed_outputs(
 
     with TestClient(create_app(settings), headers=headers) as restarted:
         assert exported_analysis(restarted) == original
+        stages = restarted.get("/api/videos").json()[0]["analysis_stages"]
+        assert stages["facial_expressions"] == {
+            "status": "failed", "reason": "Check the face model and video decoding.", "reused": False,
+        }
+        assert stages["transcripts"] == {"status": "completed", "reason": None, "reused": False}
         retry = restarted.post(f"/api/videos/{video_id}/analysis")
         assert retry.status_code == 202, retry.text
         retry_id = retry.json()["id"]
         assert retry_id != first_id
         assert retry.json()["retry_of_job_id"] == first_id
+        assert restarted.get("/api/videos").json()[0]["analysis_stages"] is None
         assert exported_analysis(restarted) == original
         retry_dir = finish_queued_job(restarted, retry_id)
         assert restarted.get(f"/api/processing/jobs/{retry_id}").json()["status"] == "COMPLETED"
         assert restarted.get(job_url).json()["status"] == "FAILED"
         repaired = exported_analysis(restarted)
+        stages = restarted.get("/api/videos").json()[0]["analysis_stages"]
+        assert stages["facial_expressions"] == {"status": "completed", "reason": None, "reused": False}
+        assert {name for name, stage in stages.items() if stage["reused"]} == {
+            "waveform", "pose", "gestures", "audio_features", "transcripts",
+        }
 
     assert repaired["facial_expressions"]["frames"][0]["frame"] == 0
     assert repaired["processing"]["errors"] == []

@@ -17,6 +17,12 @@ These endpoints require an authenticated administrator.
 | `POST /api/videos/{video_id}/automatic-summary` | Queues a summary of the latest successful transcript containing speech. Returns 409 when there is no such transcript or a summary is already active. The summary records its source job ID. |
 
 Jobs move from `QUEUED` to `RUNNING` and finish as `COMPLETED` or `FAILED`.
+For administrators, `GET /api/videos` includes the latest job's
+`analysis_stages` keyed by modality. Each value has a lowercase `status`, an
+optional diagnostic in `reason` and a `reused` flag. The field is null for
+other roles and jobs without a stage summary. Rebuild the worker to capture
+new stage reasons. Earlier jobs retain their existing overall diagnostics.
+
 For clients that historically read `result.segments` from the generic job
 endpoint, a multimodal job with successful Whisper output also exposes that
 field. Use the transcript endpoint for the individual stage's status.

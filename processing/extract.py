@@ -24,7 +24,15 @@ def main() -> None:
         whisper_model=args.model,
     ).run(retry_from=args.retry_from)
     # The worker only needs these two sections. Large numeric arrays stay on disk.
-    compact = {"transcripts": result["transcripts"], "processing": result["processing"]}
+    processing = result["processing"]
+    # Keep the stage's own diagnostic alongside its status. The combined job
+    # error can be truncated and does not include skips or unavailable models.
+    processing["stage_reasons"] = {
+        name: stage.get("error") or stage.get("reason")
+        for name in processing["stage_summary"]
+        if (stage := result[name]).get("error") or stage.get("reason")
+    }
+    compact = {"transcripts": result["transcripts"], "processing": processing}
     (args.output / "job.json").write_text(json.dumps(compact, allow_nan=False), encoding="utf-8")
 
 

@@ -7,6 +7,26 @@ from uuid import uuid4
 import psycopg
 
 
+def _stage_details(row: dict) -> dict | None:
+    summary = row["stage_summary"]
+    if not isinstance(summary, dict):
+        return None
+    reasons = row["stage_reasons"] if isinstance(row["stage_reasons"], dict) else {}
+    reused = row["reused_stages"] if isinstance(row["reused_stages"], list) else []
+    stages = {}
+    for name in ("waveform", "pose", "gestures", "facial_expressions", "audio_features", "transcripts"):
+        status = summary.get(name)
+        if status not in ("completed", "failed", "skipped", "unavailable"):
+            continue
+        reason = reasons.get(name)
+        stages[name] = {
+            "status": status,
+            "reason": reason[:240] if status != "completed" and isinstance(reason, str) else None,
+            "reused": name in reused,
+        }
+    return stages or None
+
+
 def enqueue_analysis(connection: psycopg.Connection, video_id: str, *, retry_failed: bool = False) -> dict[str, Any] | None:
     """Insert a worker job in the caller's transaction, or return None if busy.
 
@@ -42,11 +62,14 @@ def admin_job_statuses(connection: psycopg.Connection) -> tuple[dict, dict]:
     transcript. If none exists, show the latest standalone Whisper attempt.
     """
     analyses = connection.execute("""
-        SELECT DISTINCT ON (video_id) video_id, id, status, error
+        SELECT DISTINCT ON (video_id) video_id, id, status, error,
+            result #> '{processing,stage_summary}' AS stage_summary,
+            result #> '{processing,stage_reasons}' AS stage_reasons,
+            result #> '{processing,reused_stages}' AS reused_stages
         FROM processing_jobs WHERE job_type = 'multimodal'
         ORDER BY video_id, created_at DESC, id DESC
     """)
-    analysis_by_video = {str(row["video_id"]): row for row in analyses}
+    analysis_by_video = {str(row["video_id"]): {**row, "stages": _stage_details(row)} for row in analyses}
     transcripts = connection.execute("""
         SELECT DISTINCT ON (video_id) video_id, id,
             CASE WHEN job_type = 'multimodal' THEN 'COMPLETED' ELSE status END AS status,
